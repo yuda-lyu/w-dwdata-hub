@@ -83,6 +83,7 @@ async function getXml(rssUrl, method, cfg) {
  * 抓取RSS訂閱源
  *
  * 支援RSS與Atom, 並轉為統一格式, 時間欄位一律轉為UTC+8之'YYYY-MM-DD HH:mm:ss'字串;
+ * 時間優先取rss-parser之isoDate, 未帶時區之pubDate於rss-parser內以執行環境時區解讀(RSS與Atom規格要求帶時區);
  * 因YouTube等站台之RSS會回傳暫時性404, 故404亦納入重試範圍(僅fetch模式)。
  *
  * 部分站台(如以TLS指紋阻擋非瀏覽器用戶端者)對node內建fetch回403、對curl回200,

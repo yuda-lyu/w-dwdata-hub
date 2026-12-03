@@ -13,6 +13,7 @@ import fetchAisixiang, {
     fetchArticle
 } from '../src/fetchAisixiang.mjs'
 import serverForTest from './tools/serverForTest.mjs'
+import withHostClock from './tools/withHostClock.mjs'
 
 
 describe('fetchAisixiang', function() {
@@ -188,6 +189,23 @@ describe('fetchAisixiang', function() {
             t.markdown.includes('嵌套段落亦應被完整切出。'),
         ]
         let rr = ['success', 'fetch', svr.url('/data/146669.html'), '葛兆光：禅宗与中国文化', true, true, true, true, true, true]
+        assert.strict.deepEqual(r, rr)
+    })
+
+    it('fetchArticle之created為抓取當下之台北日期, 不依主機時區', async function() {
+        //對應: created為台北日期; 注入時刻取UTC仍為前一日之台北凌晨, 主機時區設為Pacific/Honolulu(UTC-10)
+        let cases = [
+            Date.UTC(2026, 2, 31, 16, 30), //台北04-01 00:30(跨月)
+            Date.UTC(2025, 11, 31, 16, 0), //台北01-01 00:00(跨年)
+            Date.UTC(2028, 1, 28, 23, 59, 59), //台北02-29 07:59:59(閏日)
+            Date.UTC(2026, 7, 7, 15, 59, 59), //台北08-07 23:59:59(尚未跨日)
+        ]
+        let r = []
+        for (let now of cases) {
+            let t = await withHostClock('Pacific/Honolulu', 600, now, () => fetchArticle({ ...optFast, aid: '146669' }))
+            r.push(t.markdown.split('\n').find((v) => v.startsWith('created:')))
+        }
+        let rr = ['created: 2026-04-01', 'created: 2026-01-01', 'created: 2028-02-29', 'created: 2026-08-07']
         assert.strict.deepEqual(r, rr)
     })
 

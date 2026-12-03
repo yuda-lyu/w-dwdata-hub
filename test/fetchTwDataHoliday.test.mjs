@@ -74,6 +74,18 @@ describe('fetchTwDataHoliday', function() {
         assert.strict.deepEqual(r, rr)
     })
 
+    it('checkDate為日曆不存在之8碼日期時略過單日比對, 合法閏日仍比對', async function() {
+        //對應: checkDate非合法YYYYMMDD(含日曆不存在之日期)時略過單日比對
+        let r = []
+        for (let checkDate of ['20260230', '20250229', '20261301', '20260100', '20280229']) {
+            let t = await fetchTwDataHoliday(checkDate, optFast)
+            r.push([Object.keys(t).includes('checkDate'), t.checkDate, t.isHoliday, t.holidayName])
+        }
+        let skip = [false, undefined, undefined, undefined]
+        let rr = [skip, skip, skip, skip, [true, '20280229', false, null]]
+        assert.strict.deepEqual(r, rr)
+    })
+
     it('API回傳非JSON時給出友善訊息而非裸SyntaxError', async function() {
         let r = null
         await fetchTwDataHoliday(undefined, { ...optFast, url: svr.url('/json/bad') })

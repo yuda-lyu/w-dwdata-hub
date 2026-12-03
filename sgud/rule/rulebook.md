@@ -20,7 +20,7 @@
   | `src/fetchMops.mjs` `launchBrowser` | `wpw.launchChromium({ headless:true, executablePath: CHROME_PATH, channel:'chrome', args:['--no-sandbox','--disable-setuid-sandbox'], timeout })` | 已套 |
   | `test/tools/hasChrome.mjs` | 以 `wpw.findSystemChrome({ executablePath: CHROME_PATH })` 判斷 Chrome 是否存在,不啟動瀏覽器 | 已套(不啟動) |
 
-- 接線測試(R-PW-WIRING,`test/unit-fetchMopsLaunch.test.mjs`,以 `wpw.setBrowserTypeForTest` 替身,不啟動瀏覽器):斷言替身確被呼叫(次數 >0)、`args` 最後一個元素為恰一串之 `--disable-features=` 且含 `AutofillAiWalletPrivatePasses`、`ignoreDefaultArgs` 為去掉 Playwright 預設之那一串、`headless`／`channel`／`executablePath`(`CHROME_PATH`)／`timeout`／原 `args` 原樣送出.至少一案不用替身:`test/fetchMops.test.mjs` 之 2 個真 Chrome 案例.
+- 接線測試(R-PW-WIRING,`test/unit-fetchMopsLaunch.test.mjs`,以 `wpw.setBrowserTypeForTest` 替身,不啟動瀏覽器):斷言替身確被呼叫(次數 >0)、`args` 最後一個元素為恰一串之 `--disable-features=` 且含 `AutofillAiWalletPrivatePasses`、`ignoreDefaultArgs` 為去掉 Playwright 預設之那一串、`headless`／`channel`／`executablePath`(`CHROME_PATH`)／`timeout`／原 `args` 原樣送出.至少一案不用替身:`test/fetchMops.test.mjs` 之 2 個真 Chrome 案例(僅 `W_TEST_INSTALLED_CHROME=1` 時執行,見 R-DWH-PW-04;`npm test` 預設不含此項).
 - 變異驗證:把 `launchBrowser` 改為不經 `wpw`、或改變送出之選項,上列接線測試須轉紅(做法見經驗檔).
 
 ### R-DWH-PW-02 啟動重試與錯誤契約
@@ -42,7 +42,7 @@
 ### R-DWH-PW-04 啟動真瀏覽器之測試紀律
 
 - 規則:
-  1. 會啟動真 Chrome 之測試只有 `test/fetchMops.test.mjs` 之 2 個案例(`fetchMops` 每呼叫啟動一次,故無法同檔共用;皆 `maxRetries: 0`);判斷「有無 Chrome」一律用 `hasChrome()`(`findSystemChrome`,不啟動瀏覽器),不以真啟動探測.
+  1. 會啟動真 Chrome 之測試只有 `test/fetchMops.test.mjs` 之 2 個案例(`fetchMops` 每呼叫啟動一次,故無法同檔共用;皆 `maxRetries: 0`),且僅於環境變數 `W_TEST_INSTALLED_CHROME` 恰為 `1`(明示開啟)並有 Chrome 時執行,其餘情形略過(pending);`npm test`、發布流程與連動跟跑不得啟動任何瀏覽器.判斷「有無 Chrome」一律用 `hasChrome()`(`findSystemChrome`,不啟動瀏覽器),不以真啟動探測.開關由 `test/unit-fetchMopsOptIn.test.mjs` 驗證(子行程以 `test/tools/preloadLaunchRecorder.mjs` 記錄啟動次數:未設、`0`、`true` 皆 0 次,`1` 為 2 次).
   2. 其餘測試(含新增)不得啟動真 Chrome／Edge／完整 Chromium;以 `setBrowserTypeForTest` 替身驗證選項與重試.
   3. 在 Windows 跑上列 2 案前後,讀目前使用者之錯誤密碼次數(`w-playwright/test/tools/readBadPassword.mjs`),須為 0 且前後無增量;可設環境變數 `W_PLAYWRIGHT_LOGON_GUARD=1`,由 `w-playwright` 於每次啟動前檢查(≥1 即 `E_LOGON_GUARD` 拒絕).此環境變數開啟時,替身測試之每次 `launchChromium` 也會讀一次次數(約 0.1 秒,唯讀).
   4. 不得移除或覆寫 `W_PLAYWRIGHT_LOGON_GUARD`;`PWDEBUG`、`SELENIUM_REMOTE_URL` 不得設定(`w-playwright` 以 `E_ENV` 拒絕).
@@ -53,13 +53,58 @@
 |---|---|
 | `src/fetchMops.mjs` 之啟動(`launchBrowser`)、重試、錯誤契約 | `test/unit-fetchMopsLaunch.test.mjs`、`test/fetchMops.test.mjs`(真 Chrome 2 案) |
 | `test/tools/hasChrome.mjs` | `test/unit-fetchMopsLaunch.test.mjs`〈hasChrome〉 |
-| `src/fetchMops.mjs` 之 payload、查詢與重試(頁面內) | `test/fetchMops.test.mjs` |
+| `src/fetchMops.mjs` 之 payload、查詢與重試(頁面內) | `test/fetchMops.test.mjs`(頁面內查詢之 2 案須明示開啟) |
+| 真 Chrome 案例之開關(`test/fetchMops.test.mjs`) | `test/unit-fetchMopsOptIn.test.mjs` |
+| `src/fetchTwDataHoliday.mjs` | `test/fetchTwDataHoliday.test.mjs` |
 | `src/WDwdataHub.mjs`(匯出清單) | `test/WDwdataHub.test.mjs` |
 | 其他 `src/fetch*.mjs` 與共用函數 | 同名 `test/<名>.test.mjs` |
 | 依賴、`toolg/` | 副本建 dist 驗證(R-DWH-PW-03) |
+| 日期與時間處理(`isYmd`、`toDatetimeUTC8`、`fetchArticle` 之 `created`) | `test/isYmd.test.mjs`、`test/toDatetimeUTC8.test.mjs`、`test/fetchAisixiang.test.mjs`、`test/fetchGuancha.test.mjs`(輔助 `test/tools/runInTz.mjs`、`tzRunner.mjs`、`withHostClock.mjs`) |
 
-全套:`npm test`(`mocha --parallel "test/*.test.mjs" --timeout 180000`),會啟動真 Chrome 2 次.
+全套:`npm test`(`mocha --parallel "test/*.test.mjs" --timeout 180000`),預設不啟動任何瀏覽器(2 個真 Chrome 案例 pending);設 `W_TEST_INSTALLED_CHROME=1` 時啟動真 Chrome 2 次.
 
 ## 三、破壞性變更紀錄
 
 - 改經 `w-playwright` 啟動:`fetchMops` 啟動重試上限改為 2 次(原 `maxRetries`)、拒絕類錯誤不重試、啟動失敗之 `Error` 帶 `code` 且訊息改為 `w-playwright` 之固定詞彙(不再含 Playwright 原錯誤訊息)、`PWDEBUG`／`SELENIUM_REMOTE_URL` 環境下拒絕啟動(`E_ENV`).
+- 日期處理改用 `wsemi`(第 846 項):①`fetchAisixiang.fetchArticle`、`fetchGuancha.fetchArticle` 之 frontmatter `created` 由 UTC 日期改為台北日期;②7 個以 'YYYYMMDD' 驗日期之取數函數,年份 0000～0099 之合法日期由拒收改為接受(之後向來源查詢);③`toDatetimeUTC8`(影響 `fetchRSS`、`fetchHackerNews`、`fetchAiNewsAggregator`、`fetchCnyes` 之時間欄位)於有日光節約時間之主機改為正確之 UTC+8(原差 1 小時或日期錯一天;Asia/Taipei 與 UTC 主機之輸出不變).
+- 未帶時區之常見寫法之日期與時間字串視作台北牆鐘時間(原依主機時區解讀;Asia/Taipei 主機之輸出,除台灣日光節約時間期間〔如 1979 年〕之字串外不變);帶時區標示者仍換算.
+- `fetchTwDataHoliday` 之 `checkDate` 為日曆不存在之日期(如 '20260230')時略過單日比對(原回 `isHoliday:false`).
+- 本套件測試:真 Chrome 案例改為 `W_TEST_INSTALLED_CHROME=1` 才執行.
+
+## 四、日期與時間處理
+
+背景:日期處理優先用 `wsemi` 之日期函數,不在本套件自寫曆法運算;「今日」與時刻換算之結果不得隨執行環境之時區改變.`dayjs` 由 `wsemi` 提供,`package.json` 不宣告.
+
+### R-DWH-DT-01 日曆合法性交 wsemi
+
+- 規則:'YYYYMMDD' 之合法性一律經單一函數 `isYmd`(只做 8 碼格式檢核與插入分隔字元,日曆合法性交 `wsemi` 之 `isday`);`src` 不得以 `new Date(…)` 建構日期再回推比對.年份 0000～9999 皆依格里曆(含 0000～0099).
+- 盤點:`rg -n "new Date\([^)]" src` 應為 0 命中;`rg -n "isYmd\(" src` 之呼叫端為 8 個取數函數(`fetchTaifex`、`fetchTpex3insti`、`fetchTpexMargin`、`fetchTpexStock`、`fetchTwDataHoliday`、`fetchTwseMargin`、`fetchTwseStock`、`fetchTwseT86`)加定義;不得另以正則只檢核 8 碼格式.
+- 測試:`test/isYmd.test.mjs`(含年份 0000～0099、閏年與月末邊界、主機時區 Pacific/Apia 整日被跳過之 2011-12-30);`test/fetchTwDataHoliday.test.mjs`〈checkDate為日曆不存在之8碼日期〉.
+- 狀態:已套.
+
+### R-DWH-DT-02 「今日」日期一律為台北日期
+
+- 規則:表示「日期」(非時刻)之「今日」以 `wsemi` 之 `genClockTZ('Asia/Taipei').date8()` 取得,不得以 `new Date().toISOString().slice(0,10)`(UTC 日期,台北 0～8 時差一日)或依主機本機時區之寫法(`nowDay2str()`、`toLocaleDateString()`)取得.完整時刻戳(`fetched_at`、`timestamp`)為帶 `Z` 之 ISO 字串(絕對時點),維持 `new Date().toISOString()`.
+- 站點全集:`src/fetchAisixiang.mjs` 之 `fetchArticle`(frontmatter `created`)、`src/fetchGuancha.mjs` 之 `fetchArticle`(frontmatter `created`),皆已套.
+- 盤點:`rg -n "toISOString\(\)\.slice" src` 應為 0 命中;`rg -n "genClockTZ\(" src` 應見上列 2 站點.
+- 測試:`test/fetchAisixiang.test.mjs`、`test/fetchGuancha.test.mjs` 之「created為抓取當下之台北日期」各 4 個注入時刻(跨月、跨年、閏日、未跨日),以 `test/tools/withHostClock.mjs` 固定 `Date` 並把主機時區設為 `Pacific/Honolulu`.
+- 狀態:已套.
+
+### R-DWH-DT-03 toDatetimeUTC8 之時區換算
+
+- 規則:
+  0. 口徑:輸出一律為 UTC+8,且不隨執行環境之時區改變.
+  1. 絕對時點(unix 秒、`Date`、帶時區之字串):轉 dayjs UTC 模式後加 8 小時;不得用 `utcOffset(8)`(該寫法經本機時間加減,跨主機之日光節約時間轉換時差 1 小時,可致日期錯誤).
+  2. 未帶時區之日期與時間字串:視作台北牆鐘時間,照所寫之年月日時分秒輸出(無時間部分者 00:00:00),全程不經本機時間.判定用「未帶時區寫法之整串白名單」(`REG_WALL_NUM`:dayjs 自行解析之數字寫法,於 UTC 模式解析;`REG_WALL_TXT`:`.` 分隔日期、數字日期加 AM/PM、英文月名寫法,指定為 UTC 交原生解析);不得改用「偵測時區標示」之黑名單(時區寫法無法窮舉,漏認即把時差丟掉、認過頭即依主機時區).
+  3. 判定前去除結尾之括號註記(可多組);去除後才可解析之字串(原字串無法解析)仍回 ''.
+  3b. 白名單外之寫法維持原行為:無時刻部分者輸出原生解析之本機欄位,有時刻部分者換算為 UTC+8.
+  4. 無法解析(判定前之原字串即無法解析者),或超出 `Date` 可表示範圍者回傳 ''.
+- 盤點:`rg -n "\.utcOffset\(" src` 應為 0 命中;`rg -n "from 'dayjs" src` 只有 `src/toDatetimeUTC8.mjs`(時區換算與格式化,`wsemi` 無對應).
+- 測試:`test/toDatetimeUTC8.test.mjs`;跨主機時區之案例以 `test/tools/runInTz.mjs` 起子行程(`TZ` 環境變數,回傳前確認時區確實生效).改白名單時做格式組合對拍,判準:新舊版不同之處必須是「解析器於兩主機時區得不同時點(即未帶時區)」且新值等於所寫欄位;另列出未帶時區而未照所寫輸出之寫法(做法見經驗檔).
+- 已知限制:⓪白名單外而未帶時區之寫法(巢狀或未閉括號註記、`Fri (GMT), …`、日期後直接接 `-0500`、只寫到小時之英文月名寫法、asctime 寫法、6 位數年份等)交原生解析,結果可能依主機時區而異(原行為);帶時區標示而無時刻部分者(如 '2026-08-07Z')亦依解析所得之本機欄位輸出(原行為).①`fetchAiNewsAggregator` 之 `published_at` 由外部專案產生,格式未連外核實;若其送未帶時區之 UTC 字串,輸出少 8 小時.②`fetchRSS` 優先取 `rss-parser` 之 `isoDate`,未帶時區之 `pubDate` 在 `rss-parser` 內以主機時區解讀(RSS／Atom 規格要求帶時區).③年份 0000～0099 之字串經 dayjs 解析對映為 19xx(`wsemi` 之修正模組為其內部檔,不對外匯出);不存在之日期(如 '2026-02-30')依 dayjs 進位(原行為).
+
+### R-DWH-DT-04 民國年與依賴
+
+- 規則:西元與民國年之換算(`toRocDate`、`fetchTwDataHoliday` 之 `rocToWestern`)為本套件領域轉換,`wsemi` 無對應,維持;`package.json` 之 `dependencies` 不宣告 `dayjs`(由 `wsemi` 提供;建置時併入 UMD).
+- 盤點:`rg -n "\"dayjs\"" package.json` 應為 0 命中.
+- 狀態:已套.

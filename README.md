@@ -19,7 +19,7 @@ npm i w-dwdata-hub
 ```
 
 Note:
-- All fetch functions use node's built-in `fetch`, so node 18+ is required.
+- All fetch functions use node's built-in `fetch`; the required node version follows the dependency wsemi (`^20.16.0 || >=22.3.0`).
 - `fetchMops` launches the system Google Chrome (`channel: 'chrome'`) through [w-playwright](https://www.npmjs.com/package/w-playwright), so **Google Chrome must be installed** on the machine (or set env `CHROME_PATH` to the browser executable). Installing this package brings in `w-playwright` and its pinned `playwright-core`; do not install `playwright` or `playwright-core` separately, and do not run `npx playwright install` (it can download a different version than the one `w-playwright` uses). `fetchMops` uses no Playwright-managed browser, so nothing is downloaded; if you also launch a managed browser yourself, get it with `await wpw.ensureChromium()` of `w-playwright`, and for offline machines point env `PLAYWRIGHT_BROWSERS_PATH` to a pre-copied browser folder **before** loading the package (see the `w-playwright` README).
 - Launch guard: on Windows, a new Chromium-family browser root process (real Chrome 153+, Edge, full Chromium) may call `LogonUser` with a wrong password for the current user at every launch (security event 4625, bad-password count +1; the default local policy locks the account after 10 within 10 minutes). `w-playwright` therefore always adds one `--disable-features` argument that contains Playwright's default list plus `AutofillAiWalletPrivatePasses` (which stops it); there is no option to turn this off. The environments `PWDEBUG` (inspector mode) and `SELENIUM_REMOTE_URL` would bypass the guard and are rejected (`E_ENV`). Optionally set env `W_PLAYWRIGHT_LOGON_GUARD=1` to refuse a launch when the current user's bad-password count is not 0 (`E_LOGON_GUARD`, off by default; see the `w-playwright` README).
 - `fetchGuancha` delegates fetching to `w-fetch-web`, which needs `curl` in system PATH.
@@ -172,6 +172,14 @@ await test()
 
 curl模式之重試退避由`w-fetch-web`內建（3至15秒線性），`baseDelayMs`／`maxDelayMs`／404重試於curl模式不生效；極短之feed（小於100字元）會被curl模式判為`empty-response`。
 
+#### Time fields:
+`fetchRSS`、`fetchHackerNews`、`fetchAiNewsAggregator`、`fetchCnyes`之`time`欄一律為UTC+8之`'YYYY-MM-DD HH:mm:ss'`字串，不隨執行環境之時區改變：
+- 帶時區之時間（`Z`、±時差、GMT、UTC等）與unix秒數代表絕對時點，換算為UTC+8。
+- 未帶時區之日期或時間字串視作台北牆鐘時間，照所寫之年月日時分秒輸出（無時間部分者為當日`00:00:00`）。適用寫法：數字寫法（如`2026-08-07`、`2026-08-07 09:00:00`、`20260807T090000`、`2026.08.07`、`2026-08-07 9:02 PM`）與英文月名寫法（如`Fri, 07 Aug 2026 09:00:00`、`August 7, 2026 9:02 PM`），結尾之括號註記不計。
+- 已知限制：上述寫法以外而未帶時區者（如巢狀括號註記、只寫到小時之英文寫法）交原生解析，結果可能依執行環境時區而異。`fetchAiNewsAggregator`之`published_at`由外部專案產生，其實際格式未連外核實；若該來源送出未帶時區之UTC時間字串，`time`會比正確之台北時間少8小時。`fetchRSS`優先使用`rss-parser`之`isoDate`，未帶時區之`pubDate`在`rss-parser`內即以執行環境時區解讀，上述口徑不及於此。
+
+`fetchAisixiang.fetchArticle`與`fetchGuancha.fetchArticle`之markdown frontmatter `created`為抓取當下之台北日期。
+
 #### Browser launch of fetchMops:
 `fetchMops`經`w-playwright`啟動系統Chrome（須已安裝Google Chrome，或以環境變數`CHROME_PATH`指定執行檔），啟動時一律加入守門參數（原因見上方Note）。啟動規則（改經`w-playwright`啟動之版本起）：
 - 啟動失敗或逾時（`w-playwright`錯誤碼`E_LAUNCH`、`E_LAUNCH_TIMEOUT`）才重試，重試次數為`opt.maxRetries`與`2`取小者（最多啟動3次；原為`maxRetries`，預設最多啟動11次）。原因：Chromium系瀏覽器每啟動一個根行程即可能替目前Windows使用者記一次錯誤密碼，守門若因瀏覽器改版而失效，一次呼叫內之啟動次數須遠低於鎖定門檻。`opt.maxRetries`對頁面導航與查詢之重試不變。
@@ -179,7 +187,7 @@ curl模式之重試退避由`w-fetch-web`內建（3至15秒線性），`baseDela
 - 啟動失敗時`reject`之`Error`訊息格式為`瀏覽器啟動失敗（已重試 N 次）: <w-playwright固定詞彙訊息>`，並帶`code`屬性（`w-playwright`之錯誤碼，如`E_LAUNCH`、`E_LOGON_GUARD`）；`Playwright`之原錯誤訊息不附於`Error`，`opt.useShowLog`為`true`（預設）時以`console.warn`印出。
 
 #### Error contract:
-- 參數不合法（如日期非`YYYYMMDD`、必填參數缺漏）一律`throw`，不會靜默回傳空結果。
+- 參數不合法（如日期非`YYYYMMDD`、必填參數缺漏）一律`throw`，不會靜默回傳空結果。例外：`fetchTwDataHoliday`之`checkDate`為選填，非合法`YYYYMMDD`（含日曆不存在之日期，如`20260230`）時略過單日比對，結果不含`checkDate`、`isHoliday`與`holidayName`。
 - 抓取或解析失敗一律`reject`；`fetchAisixiang`與`fetchGuancha`則改回傳`{status:'error',...}`結果物件。
 - 「查詢成功但結果為0筆」與「抓取失敗」明確區分：前者回`{status:'success',count:0,message}`，後者回`{status:'error'}`或`reject`。
 - API結構與預期不符時一律fail-loud拋錯（如櫃買中心融資融券之欄位佈局檢核、櫃買中心三大法人之24欄結構檢核），不以固定index靜默解析出錯置資料。
@@ -188,4 +196,8 @@ curl模式之重試退避由`w-fetch-web`內建（3至15秒線性），`baseDela
 ```alias
 npm test
 ```
-測試不連線外部網站，改以`test/tools/serverForTest.mjs`啟動本機HTTP伺服器提供各官方API格式之固定回應；`fetchMops`之瀏覽器案例於無Chrome環境時自動跳過（以`w-playwright`之`findSystemChrome`判斷Chrome是否存在，不啟動瀏覽器），有Chrome時每案經`w-playwright`啟動真Chrome一次（共2次）。`fetchMops`之啟動選項與重試規則另以`w-playwright`之`setBrowserTypeForTest`替身驗證（`test/unit-fetchMopsLaunch.test.mjs`，不啟動瀏覽器）。在Windows上跑真Chrome之案例前，建議先確認目前使用者之錯誤密碼次數為0（可設`W_PLAYWRIGHT_LOGON_GUARD=1`由`w-playwright`於啟動前檢查）。
+測試不連線外部網站，改以`test/tools/serverForTest.mjs`啟動本機HTTP伺服器提供各官方API格式之固定回應。
+
+`npm test`預設不啟動任何瀏覽器：`test/fetchMops.test.mjs`中啟動安裝版Chrome之2個案例預設略過（pending）。要跑時設環境變數`W_TEST_INSTALLED_CHROME=1`（僅`1`有效），且本機須有Chrome（以`w-playwright`之`findSystemChrome`判斷，可由`CHROME_PATH`指定執行檔），每案經`w-playwright`啟動真Chrome一次（共2次）。在Windows上開啟前，建議先確認目前使用者之錯誤密碼次數為0（可設`W_PLAYWRIGHT_LOGON_GUARD=1`由`w-playwright`於啟動前檢查）。
+
+`fetchMops`之啟動選項與重試規則另以`w-playwright`之`setBrowserTypeForTest`替身驗證（`test/unit-fetchMopsLaunch.test.mjs`），上述開關由`test/unit-fetchMopsOptIn.test.mjs`驗證，兩者皆不啟動瀏覽器。

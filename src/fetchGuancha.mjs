@@ -6,6 +6,7 @@ import ispint from 'wsemi/src/ispint.mjs'
 import isp0int from 'wsemi/src/isp0int.mjs'
 import cint from 'wsemi/src/cint.mjs'
 import delay from 'wsemi/src/delay.mjs'
+import genClockTZ from 'wsemi/src/genClockTZ.mjs'
 import decodeEntities from './decodeEntities.mjs'
 import htmlToMarkdown from './htmlToMarkdown.mjs'
 import extractDivContent from './extractDivContent.mjs'
@@ -781,7 +782,7 @@ async function fetchTopicArticles(opt = {}) {
 /**
  * 抓取觀察者網單篇文章並轉為Markdown
  *
- * 由content all-txt區塊切出正文轉Markdown(保留圖片), 並產生含title、source、author、published與created之YAML frontmatter;
+ * 由content all-txt區塊切出正文轉Markdown(保留圖片), 並產生含title、source、author、published與created(抓取當下之台北日期'YYYY-MM-DD')之YAML frontmatter;
  * 文章已下架時站方會302跳首頁, 本函數偵測此模式並回status為'error'且error為'article-not-found'
  *
  * @param {Object} [opt={}] 輸入設定物件，預設{}
@@ -852,7 +853,8 @@ async function fetchArticle(opt = {}) {
     let title = titleRaw.replace(/[_\-\s|｜]*(?:观察者网|觀察者網)\s*$/u, '').trim()
     let author = extractAuthorFromContent(contentBlock) || ''
     let pubTime = extractPubTime(html) || ''
-    let created = new Date().toISOString().slice(0, 10)
+    //created, frontmatter之created為台北日期, 不依執行環境時區
+    let created = genClockTZ('Asia/Taipei').date8()
     let body = htmlToMarkdown(contentBlock, { image: true })
 
     //YAML frontmatter, 雙引號escape內含雙引號

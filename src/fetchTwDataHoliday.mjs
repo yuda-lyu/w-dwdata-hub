@@ -3,6 +3,7 @@ import isestr from 'wsemi/src/isestr.mjs'
 import isearr from 'wsemi/src/isearr.mjs'
 import fetchWithRetry from './fetchWithRetry.mjs'
 import getOptFetch from './getOptFetch.mjs'
+import isYmd from './isYmd.mjs'
 
 
 //證交所開放資料平台之休市日期API
@@ -63,7 +64,7 @@ function isNonHolidayEntry(entry) {
  * 由證交所開放資料平台取得當年度休市日期清單, 排除交易日標記與結算作業日, 並依日期去重與排序;
  * 給定checkDate時另回傳該日是否為休市日
  *
- * @param {String} [checkDate] 輸入待查詢日期YYYYMMDD字串，非合法YYYYMMDD時略過單日比對
+ * @param {String} [checkDate] 輸入待查詢日期YYYYMMDD字串，非合法YYYYMMDD(含日曆不存在之日期，如'20260230')時略過單日比對
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {String} [opt.url='https://openapi.twse.com.tw/v1/holidaySchedule/holidaySchedule'] 輸入API網址字串，供測試或改指向鏡像時覆寫
  * @param {Integer} [opt.timeout=30000] 輸入單次請求逾時毫秒整數，預設30000
@@ -150,7 +151,7 @@ async function fetchTwDataHoliday(checkDate, opt = {}) {
     }
 
     //checkDate為opt, 僅當為合法YYYYMMDD字串才做單日假日比對, 無效則略過(不誤標isHoliday)
-    if (isestr(checkDate) && /^\d{8}$/.test(checkDate)) {
+    if (isYmd(checkDate)) {
         result.checkDate = checkDate
         let match = uniqueHolidays.find((h) => h.date === checkDate)
         result.isHoliday = !!match

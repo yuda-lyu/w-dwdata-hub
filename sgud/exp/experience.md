@@ -10,3 +10,13 @@
 - **`E_BROWSER_MISSING` 在本套件不可達**:`E_BROWSER_MISSING` 僅用於 Playwright 受管瀏覽器缺檔,本套件固定給 `channel: 'chrome'`(系統通道),缺 Chrome 時為 `E_LAUNCH`,仍會被重試(上限 2 次).
 - **`findSystemChrome` 只判存在**:取代真啟動探測後,「有 Chrome 但無法啟動」之環境不再被自動跳過,真 Chrome 案例會失敗而非略過.
 - **真 Chrome 案例的節奏**:`test/fetchMops.test.mjs` 之 2 案各約 7～9 秒;`mocha --parallel` 下與替身測試檔在不同行程,替身測試只讀錯誤次數、不啟動瀏覽器,不影響真啟動序列.
+
+## 日期處理改用 wsemi 與主機時區(2026-12-03)
+
+- **dayjs 之 `utcOffset(8)` 不是時區無關**:對本機模式之 dayjs 物件呼叫 `utcOffset(8)`,實作是「本機時間加(8 小時+本機偏移)分鐘」再以本機欄位輸出,跨本機之日光節約時間轉換即差 1 小時(Santiago 可差一天);純日期字串另受「當地 00:00 不存在」影響.在 Asia/Taipei 與 UTC 主機上完全看不出,既有「不受時區影響」測試(只比兩種寫法)亦照綠.查法:以子行程 `TZ=<時區>` 跑,對照純 UTC 運算之參考解(`new Date(ms + 8h).toISOString()`),列入有日光節約時間之時區(America/New_York、America/Santiago、America/Havana、Asia/Beirut、Australia/Lord_Howe).
+- **刪除 `process.env.TZ` 不會回到系統時區**(Node 24,Windows):先記 `Intl.DateTimeFormat().resolvedOptions().timeZone`,還原時先設回再刪(`test/tools/withHostClock.mjs`).
+- **注入「現在」**:`node:test` 之 `mock.timers.enable({ apis: ['Date'], now })` 在 mocha 內可用,同時固定 `new Date()` 與 `Date.now()`(`genClockTZ` 取 `Date.now()`),不影響計時器與網路.本機在 Asia/Taipei 時,「依主機時區取今日」之錯誤實作與正確者同值,測試須另把主機時區設為偏移不同者才有鑑別力.
+- **不啟動真 Chrome 跑全套**:真 Chrome 2 案已改為 `W_TEST_INSTALLED_CHROME=1` 才執行,`npm test` 預設即不啟動.要證明「不啟動」或做修前證據時:以 `--import` 前置呼叫 `wpw.setBrowserTypeForTest` 只記錄啟動(`test/tools/preloadLaunchRecorder.mjs`),並把 `CHROME_PATH` 指到 node 執行檔作第二道保險;全套另可用前置包住 `child_process.spawn` 擋瀏覽器行程(只包 `spawn`／`spawnSync`:包 `execFile` 會遺失 `util.promisify` 之自訂回傳,curl 路徑之測試因而假紅).
+- **判定字串有無時區:用「未帶時區寫法」之白名單,不要用「時區標示」之黑名單**:首版以正則偵測 `Z`／±時差／時區名,自跑 3 萬組合對拍全過,外審仍找出大量漏認(單碼分秒緊接時差、多組結尾註記、時差在日期前)——漏認即把時差丟掉(少換算 8～13 小時,比原行為更錯).原因是對拍組合只含自己想得到的寫法.V8 之舊式解析器以後出現之時差覆蓋前者,故無法靠「附加一個時差再解析」分辨有無時區.改為整串比對之白名單後,白名單外維持原行為,不會比原本更錯.寫法看起來像時差者未必是時差:日期後直接接 `-05:00`,原生解析讀成當地時刻 05:00.
+- **對拍判準**:以解析器本身為基準(同一字串於兩個主機時區得不同時點=未帶時區),檢「新舊不同者必為未帶時區且新值=所寫欄位」,比逐寫法列期望值可靠;另列涵蓋缺口以發現常見而漏列之寫法(本輪由此補上數字日期加 AM/PM).
+- **改時區換算後補驗上下限**:加偏移後可能超出 `Date` 可表示範圍,dayjs 之 `format` 回 'Invalid Date' 字串而非拋錯,須在加之後再查 `isValid()`;新舊對拍之輸入若只含一般值與 `NaN` 抓不到,要含 `new Date(8640000000000000)`.

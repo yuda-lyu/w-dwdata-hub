@@ -24,7 +24,9 @@ let DFLT = {
  * 抓取AI News Aggregator新聞
  *
  * 由SuYxh/ai-news-aggregator專案之latest-24h.json取得近24小時AI新聞, 並轉為統一格式,
- * 時間欄位一律轉為UTC+8之'YYYY-MM-DD HH:mm:ss'字串
+ * 時間欄位一律轉為UTC+8之'YYYY-MM-DD HH:mm:ss'字串;
+ * 帶時區之published_at換算為UTC+8, 未帶時區之常見寫法(如'2026-08-07T09:00:00')視作台北牆鐘時間。
+ * 已知限制: 來源格式由外部專案決定而未連外核實, 若其送出未帶時區之UTC時間字串, time會比正確之台北時間少8小時
  *
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {String} [opt.url='https://raw.githubusercontent.com/SuYxh/ai-news-aggregator/refs/heads/main/data/latest-24h.json'] 輸入來源網址字串，供測試或改指向鏡像時覆寫

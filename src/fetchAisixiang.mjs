@@ -4,6 +4,7 @@ import ispint from 'wsemi/src/ispint.mjs'
 import isp0int from 'wsemi/src/isp0int.mjs'
 import cint from 'wsemi/src/cint.mjs'
 import delay from 'wsemi/src/delay.mjs'
+import genClockTZ from 'wsemi/src/genClockTZ.mjs'
 import fetchWithRetry from './fetchWithRetry.mjs'
 import getOptFetch from './getOptFetch.mjs'
 import decodeEntities from './decodeEntities.mjs'
@@ -836,7 +837,7 @@ async function fetchTopicArticles(opt = {}) {
 /**
  * 抓取愛思想單篇文章並轉為Markdown
  *
- * 由article-content區塊切出正文轉Markdown, 並產生含title、source與created之YAML frontmatter;
+ * 由article-content區塊切出正文轉Markdown, 並產生含title、source與created(抓取當下之台北日期'YYYY-MM-DD')之YAML frontmatter;
  * 標題會去除站名後綴, 例如「葛兆光：禅宗与中国文化_爱思想」轉為「葛兆光：禅宗与中国文化」
  *
  * @param {Object} [opt={}] 輸入設定物件，預設{}
@@ -895,7 +896,8 @@ async function fetchArticle(opt = {}) {
 
     //去掉站名後綴
     let title = titleRaw.replace(/[_\-\s]*(?:_)?(?:爱思想|愛思想)\s*$/u, '').trim()
-    let today = new Date().toISOString().slice(0, 10)
+    //today, frontmatter之created為台北日期, 不依執行環境時區
+    let today = genClockTZ('Asia/Taipei').date8()
 
     let markdown =
 `---

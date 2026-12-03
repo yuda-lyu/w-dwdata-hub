@@ -4,6 +4,10 @@ import serverForTest from './tools/serverForTest.mjs'
 import hasChrome from './tools/hasChrome.mjs'
 
 
+//啟動安裝版Chrome之案例須明示開啟(環境變數W_TEST_INSTALLED_CHROME=1)才執行, 預設略過:
+//Chromium系瀏覽器每啟動一個根行程即可能替Windows使用者記一次錯誤密碼, npm test與發布流程不得因此啟動真瀏覽器
+
+
 describe('fetchMops', function() {
 
     let svr = null
@@ -12,7 +16,7 @@ describe('fetchMops', function() {
     before(async function() {
         this.timeout(120000)
         svr = await serverForTest()
-        chromeOk = await hasChrome()
+        chromeOk = process.env.W_TEST_INSTALLED_CHROME === '1' && await hasChrome()
     })
 
     after(async function() {
