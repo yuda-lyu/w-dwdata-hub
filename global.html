@@ -144,7 +144,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line49">line 49</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line50">line 50</a>
     </li></ul></dd>
     
 
@@ -295,7 +295,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line933">line 933</a>
+        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line935">line 935</a>
     </li></ul></dd>
     
 
@@ -367,7 +367,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line895">line 895</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line897">line 897</a>
     </li></ul></dd>
     
 
@@ -755,7 +755,7 @@ console.log(decodeEntities('a&amp;amp;b&amp;#65;&amp;#x42;&amp;unknown;'))
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line212">line 212</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line213">line 213</a>
     </li></ul></dd>
     
 
@@ -1114,7 +1114,7 @@ console.log(extractDivContent('&lt;div class="other">a&lt;/div>', 'ct'))
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line198">line 198</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line199">line 199</a>
     </li></ul></dd>
     
 
@@ -1275,7 +1275,7 @@ console.log(extractDivContent('&lt;div class="other">a&lt;/div>', 'ct'))
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line227">line 227</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line228">line 228</a>
     </li></ul></dd>
     
 
@@ -1436,7 +1436,7 @@ console.log(extractDivContent('&lt;div class="other">a&lt;/div>', 'ct'))
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line90">line 90</a>
+        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line91">line 91</a>
     </li></ul></dd>
     
 
@@ -1593,13 +1593,15 @@ console.log(extractDivContent('&lt;div class="other">a&lt;/div>', 'ct'))
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>抓取AI News Aggregator新聞</p>
 <p>由SuYxh/ai-news-aggregator專案之latest-24h.json取得近24小時AI新聞, 並轉為統一格式,
-時間欄位一律轉為UTC+8之'YYYY-MM-DD HH:mm:ss'字串</p></li></ul></dd>
+時間欄位一律轉為UTC+8之'YYYY-MM-DD HH:mm:ss'字串;
+帶時區之published_at換算為UTC+8, 未帶時區之常見寫法(如'2026-08-07T09:00:00')視作台北牆鐘時間。
+已知限制: 來源格式由外部專案決定而未連外核實, 若其送出未帶時區之UTC時間字串, time會比正確之台北時間少8小時</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchAiNewsAggregator.mjs.html">fetchAiNewsAggregator.mjs</a>, <a href="fetchAiNewsAggregator.mjs.html#line54">line 54</a>
+        <a href="fetchAiNewsAggregator.mjs.html">fetchAiNewsAggregator.mjs</a>, <a href="fetchAiNewsAggregator.mjs.html#line56">line 56</a>
     </li></ul></dd>
     
 
@@ -2066,7 +2068,7 @@ await test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line310">line 310</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line311">line 311</a>
     </li></ul></dd>
     
 
@@ -2249,7 +2251,7 @@ await test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line248">line 248</a>
+        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line249">line 249</a>
     </li></ul></dd>
     
 
@@ -2450,14 +2452,14 @@ await test()
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>抓取愛思想單篇文章並轉為Markdown</p>
-<p>由article-content區塊切出正文轉Markdown, 並產生含title、source與created之YAML frontmatter;
+<p>由article-content區塊切出正文轉Markdown, 並產生含title、source與created(抓取當下之台北日期'YYYY-MM-DD')之YAML frontmatter;
 標題會去除站名後綴, 例如「葛兆光：禅宗与中国文化_爱思想」轉為「葛兆光：禅宗与中国文化」</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line869">line 869</a>
+        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line870">line 870</a>
     </li></ul></dd>
     
 
@@ -2993,14 +2995,14 @@ await test()
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>抓取觀察者網單篇文章並轉為Markdown</p>
-<p>由content all-txt區塊切出正文轉Markdown(保留圖片), 並產生含title、source、author、published與created之YAML frontmatter;
+<p>由content all-txt區塊切出正文轉Markdown(保留圖片), 並產生含title、source、author、published與created(抓取當下之台北日期'YYYY-MM-DD')之YAML frontmatter;
 文章已下架時站方會302跳首頁, 本函數偵測此模式並回status為'error'且error為'article-not-found'</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line812">line 812</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line813">line 813</a>
     </li></ul></dd>
     
 
@@ -3463,7 +3465,7 @@ await test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line496">line 496</a>
+        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line497">line 497</a>
     </li></ul></dd>
     
 
@@ -4006,7 +4008,7 @@ await test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line499">line 499</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line500">line 500</a>
     </li></ul></dd>
     
 
@@ -4508,7 +4510,7 @@ await test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line323">line 323</a>
+        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line324">line 324</a>
     </li></ul></dd>
     
 
@@ -4974,7 +4976,7 @@ await test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line406">line 406</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line407">line 407</a>
     </li></ul></dd>
     
 
@@ -6717,7 +6719,7 @@ await test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line159">line 159</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line160">line 160</a>
     </li></ul></dd>
     
 
@@ -7082,7 +7084,7 @@ await test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line606">line 606</a>
+        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line607">line 607</a>
     </li></ul></dd>
     
 
@@ -7585,7 +7587,7 @@ await test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line605">line 605</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line606">line 606</a>
     </li></ul></dd>
     
 
@@ -9148,6 +9150,7 @@ await test()
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>抓取RSS訂閱源</p>
 <p>支援RSS與Atom, 並轉為統一格式, 時間欄位一律轉為UTC+8之'YYYY-MM-DD HH:mm:ss'字串;
+時間優先取rss-parser之isoDate, 未帶時區之pubDate於rss-parser內以執行環境時區解讀(RSS與Atom規格要求帶時區);
 因YouTube等站台之RSS會回傳暫時性404, 故404亦納入重試範圍(僅fetch模式)。</p>
 <p>部分站台(如以TLS指紋阻擋非瀏覽器用戶端者)對node內建fetch回403、對curl回200,
 此時可指定opt.method為'curl'改走系統curl, 或'auto'先curl失敗再退回fetch;
@@ -9158,7 +9161,7 @@ opt之baseDelayMs、maxDelayMs與retryStatus於curl模式不生效, 極短之fee
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchRSS.mjs.html">fetchRSS.mjs</a>, <a href="fetchRSS.mjs.html#line125">line 125</a>
+        <a href="fetchRSS.mjs.html">fetchRSS.mjs</a>, <a href="fetchRSS.mjs.html#line126">line 126</a>
     </li></ul></dd>
     
 
@@ -10923,7 +10926,7 @@ await test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line678">line 678</a>
+        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line679">line 679</a>
     </li></ul></dd>
     
 
@@ -11426,7 +11429,7 @@ await test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line653">line 653</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line654">line 654</a>
     </li></ul></dd>
     
 
@@ -11659,7 +11662,7 @@ await test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line752">line 752</a>
+        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line753">line 753</a>
     </li></ul></dd>
     
 
@@ -12202,7 +12205,7 @@ await test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line707">line 707</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line708">line 708</a>
     </li></ul></dd>
     
 
@@ -12704,7 +12707,7 @@ await test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line403">line 403</a>
+        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line404">line 404</a>
     </li></ul></dd>
     
 
@@ -14795,7 +14798,7 @@ await test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchTwDataHoliday.mjs.html">fetchTwDataHoliday.mjs</a>, <a href="fetchTwDataHoliday.mjs.html#line92">line 92</a>
+        <a href="fetchTwDataHoliday.mjs.html">fetchTwDataHoliday.mjs</a>, <a href="fetchTwDataHoliday.mjs.html#line93">line 93</a>
     </li></ul></dd>
     
 
@@ -14919,7 +14922,7 @@ await test()
                 </td>
             
 
-            <td class="description last"><p>輸入待查詢日期YYYYMMDD字串，非合法YYYYMMDD時略過單日比對</p></td>
+            <td class="description last"><p>輸入待查詢日期YYYYMMDD字串，非合法YYYYMMDD(含日曆不存在之日期，如'20260230')時略過單日比對</p></td>
         </tr>
 
     
@@ -17665,7 +17668,7 @@ await test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line50">line 50</a>
+        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line51">line 51</a>
     </li></ul></dd>
     
 
@@ -17843,7 +17846,7 @@ await test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line89">line 89</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line90">line 90</a>
     </li></ul></dd>
     
 
@@ -19098,7 +19101,7 @@ console.log(htmlToMarkdown('&lt;p>&lt;img src="a.png" />&lt;/p>', { image: true 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line186">line 186</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line187">line 187</a>
     </li></ul></dd>
     
 
@@ -19259,7 +19262,7 @@ console.log(htmlToMarkdown('&lt;p>&lt;img src="a.png" />&lt;/p>', { image: true 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchTwDataHoliday.mjs.html">fetchTwDataHoliday.mjs</a>, <a href="fetchTwDataHoliday.mjs.html#line48">line 48</a>
+        <a href="fetchTwDataHoliday.mjs.html">fetchTwDataHoliday.mjs</a>, <a href="fetchTwDataHoliday.mjs.html#line49">line 49</a>
     </li></ul></dd>
     
 
@@ -19596,13 +19599,14 @@ console.log(htmlToMarkdown('&lt;p>&lt;img src="a.png" />&lt;/p>', { image: true 
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>判斷是否為合法之YYYYMMDD日期字串</p>
-<p>除檢核8碼數字格式外, 另檢核日曆合法性, 例如20260230雖為8碼數字但該日不存在</p></li></ul></dd>
+<p>除檢核8碼數字格式外, 另檢核日曆合法性, 例如20260230雖為8碼數字但該日不存在;
+日曆合法性交由wsemi之isday判定(插入分隔字元後), 年份0000~9999皆依格里曆, 不受執行環境時區影響</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="isYmd.mjs.html">isYmd.mjs</a>, <a href="isYmd.mjs.html#line20">line 20</a>
+        <a href="isYmd.mjs.html">isYmd.mjs</a>, <a href="isYmd.mjs.html#line21">line 21</a>
     </li></ul></dd>
     
 
@@ -19930,7 +19934,7 @@ console.log(isYmd('20260807'), isYmd('20260230'), isYmd('2026-08-07'), isYmd(202
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line363">line 363</a>
+        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line364">line 364</a>
     </li></ul></dd>
     
 
@@ -20124,7 +20128,7 @@ console.log(lookupAuthor([{ slug: 'gezhaoguang', name: '葛兆光' }], '葛兆�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line432">line 432</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line433">line 433</a>
     </li></ul></dd>
     
 
@@ -20317,7 +20321,7 @@ console.log(lookupAuthor([{ slug: 'AnSheng', name: '安生' }], '安生'))
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line453">line 453</a>
+        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line454">line 454</a>
     </li></ul></dd>
     
 
@@ -20511,7 +20515,7 @@ console.log(lookupTopic([{ id: '301', name: '大数据' }], '大数据'))
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line457">line 457</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line458">line 458</a>
     </li></ul></dd>
     
 
@@ -20681,7 +20685,7 @@ console.log(lookupTopic('财经'))
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line105">line 105</a>
+        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line106">line 106</a>
     </li></ul></dd>
     
 
@@ -20863,7 +20867,7 @@ console.log(lookupTopic('财经'))
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line239">line 239</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line240">line 240</a>
     </li></ul></dd>
     
 
@@ -21509,7 +21513,7 @@ console.log(parseIntComma('1,234,567'), parseIntComma('-'), parseIntComma(''), p
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line274">line 274</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line275">line 275</a>
     </li></ul></dd>
     
 
@@ -21854,7 +21858,7 @@ console.log(parseIntComma('1,234,567'), parseIntComma('-'), parseIntComma(''), p
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line152">line 152</a>
+        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line153">line 153</a>
     </li></ul></dd>
     
 
@@ -22036,7 +22040,7 @@ console.log(parseIntComma('1,234,567'), parseIntComma('-'), parseIntComma(''), p
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line225">line 225</a>
+        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line226">line 226</a>
     </li></ul></dd>
     
 
@@ -22195,7 +22199,7 @@ console.log(parseIntComma('1,234,567'), parseIntComma('-'), parseIntComma(''), p
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line191">line 191</a>
+        <a href="fetchAisixiang.mjs.html">fetchAisixiang.mjs</a>, <a href="fetchAisixiang.mjs.html#line192">line 192</a>
     </li></ul></dd>
     
 
@@ -22607,7 +22611,7 @@ console.log(parseIntComma('1,234,567'), parseIntComma('-'), parseIntComma(''), p
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchTwDataHoliday.mjs.html">fetchTwDataHoliday.mjs</a>, <a href="fetchTwDataHoliday.mjs.html#line29">line 29</a>
+        <a href="fetchTwDataHoliday.mjs.html">fetchTwDataHoliday.mjs</a>, <a href="fetchTwDataHoliday.mjs.html#line30">line 30</a>
     </li></ul></dd>
     
 
@@ -23098,16 +23102,19 @@ console.log(stripHtml('&lt;p>第一段&lt;b>粗體&lt;/b>&lt;/p>&lt;p>第二段&
     <dd class="tag-description"><ul class="dummy"><li><p>時間轉UTC+8之日期時間字串</p>
 <p>可接受ISO時間字串、RFC822時間字串、純日期字串、unix秒數(Number, 非毫秒)或Date物件,
 一律輸出台灣時間'YYYY-MM-DD HH:mm:ss', 且不受執行環境時區影響。</p>
-<p>兩類輸入之時區語意不同, 故分開處理：
-帶有時刻資訊者(ISO、RFC822、unix秒數、Date)代表一個絕對時點, 換算為UTC+8之當地時刻；
-純日期字串本身不含時點, 直接視為UTC+8當日之00:00:00, 不因執行環境時區而位移日期
-(否則在UTC+14環境下'2024'會被解為2023-12-31)。</p></li></ul></dd>
+<p>依輸入是否帶時區分兩類處理：
+帶時區之時間字串('Z'、±時差、GMT、UTC等)、unix秒數與Date代表絕對時點, 換算為UTC+8之當地時刻;
+未帶時區之日期或時間字串視作台北(UTC+8)之牆鐘時間, 輸出所寫之年月日時分秒(無時間部分者為當日00:00:00),
+適用之寫法為: 數字寫法(如'2026-08-07'、'2026-08-07 09:00:00'、'20260807T090000'、'2026.08.07'、'2026-08-07 9:02 PM')、
+英文月名寫法(如'Fri, 07 Aug 2026 09:00:00'、'August 7, 2026 9:02 PM'), 結尾之括號註記不計。</p>
+<p>已知限制: 上述寫法以外而未帶時區者交原生解析, 結果可能依執行環境時區而異;
+來源若以未帶時區之字串表示UTC時刻, 輸出會比正確之台北時間少8小時。</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="toDatetimeUTC8.mjs.html">toDatetimeUTC8.mjs</a>, <a href="toDatetimeUTC8.mjs.html#line52">line 52</a>
+        <a href="toDatetimeUTC8.mjs.html">toDatetimeUTC8.mjs</a>, <a href="toDatetimeUTC8.mjs.html#line83">line 83</a>
     </li></ul></dd>
     
 
@@ -23164,6 +23171,9 @@ console.log(toDatetimeUTC8(1786000000))
 
 console.log(toDatetimeUTC8('2024'), toDatetimeUTC8('20260807'))
 // => '2024-01-01 00:00:00' '2026-08-07 00:00:00'
+
+console.log(toDatetimeUTC8('2026-08-07 09:00:00'), toDatetimeUTC8('Fri, 07 Aug 2026 09:00:00'))
+// => '2026-08-07 09:00:00' '2026-08-07 09:00:00'
 
 console.log(toDatetimeUTC8('abc'), toDatetimeUTC8(''), toDatetimeUTC8(null))
 // => '' '' ''</code></pre>
@@ -23454,7 +23464,7 @@ console.log(toRocDate('20260807'), toRocDate('19110101'))
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Thu Dec 03 2026 15:18:22 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Thu Dec 03 2026 23:07:35 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
