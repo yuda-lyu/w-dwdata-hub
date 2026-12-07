@@ -1,16 +1,16 @@
 {
   "name": "w-dwdata-hub",
-  "version": "1.0.77",
+  "version": "1.0.78",
   "main": "dist/w-dwdata-hub.umd.js",
   "dependencies": {
     "cheerio": "^1.2.0",
     "rss-parser": "^3.13.0",
-    "w-fetch-web": "^1.0.84",
-    "w-playwright": "^1.0.10",
-    "wsemi": "^1.9.104"
+    "w-fetch-web": "^1.0.85",
+    "w-playwright": "^1.0.11",
+    "wsemi": "^1.9.106"
   },
   "devDependencies": {
-    "w-package-tools": "^1.1.35"
+    "w-package-tools": "^1.1.36"
   },
   "scripts": {
     "test": "mocha --parallel \"test/*.test.mjs\" --timeout 180000",
