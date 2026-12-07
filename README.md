@@ -8,8 +8,40 @@ A download data hub.
 [![npm download](https://img.shields.io/npm/dm/w-dwdata-hub.svg)](https://npmjs.org/package/w-dwdata-hub) 
 [![jsdelivr download](https://img.shields.io/jsdelivr/npm/hm/w-dwdata-hub.svg)](https://www.jsdelivr.com/package/npm/w-dwdata-hub)
 
-## Documentation
-To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-dwdata-hub/global.html).
+## 定位
+自公開來源抓取新聞、評論文章與台股資料之下載工具集
+
+## 何時用 / 不適用
+- 適用:抓取 RSS 或 Atom 訂閱源、Hacker News 與 AI 新聞彙整,取得欄位一致之新聞清單.
+- 適用:抓取台股新聞(鉅亨網、MoneyDJ、財報狗)與公開資訊觀測站之當日重大訊息.
+- 適用:抓取指定日之上市櫃行情、融資融券、三大法人、台指期與休市日期.
+- 適用:抓取愛思想與觀察者網之文章清單,並把單篇文章轉成 Markdown.
+- 不適用:只回傳資料、不存檔;要逐日落檔與續抓證交所籌碼、期交所期貨日報,請用 `w-dwdata-twexch`.
+- 不適用:股價之長期日線與除權息還原請用 `w-dwdata-twstock`;任意網址之文章內文抓取請用 `w-fetch-web`.
+- 不適用:觀察者網之關鍵字與標題搜尋(一律回傳 `unsupported-by-curl`),請改用作者或主題查詢.
+
+## API 一覽
+<!-- wpt:api:start files=WDwdataHub.mjs -->
+
+| 名稱 | 參數 | 說明 |
+| --- | --- | --- |
+| WDwdataHub.fetchRSS | rssUrl, [opt], [opt.method], [opt.withContent], [opt.timeout], [opt.maxRetries], [opt.baseDelayMs], [opt.maxDelayMs], [opt.useShowLog] | 抓取RSS訂閱源 |
+| WDwdataHub.fetchHackerNews | [limit], [opt], [opt.apiBase], [opt.timeout], [opt.maxRetries], [opt.baseDelayMs], [opt.maxDelayMs], [opt.useShowLog] | 抓取Hacker News最新文章 |
+| WDwdataHub.fetchAiNewsAggregator | [opt], [opt.url], [opt.timeout], [opt.maxRetries], [opt.baseDelayMs], [opt.maxDelayMs], [opt.useShowLog] | 抓取AI News Aggregator新聞 |
+| WDwdataHub.fetchCnyes | [opt], [opt.url], [opt.targetTotal], [opt.pageLimit], [opt.daysBack], [opt.pageDelayMs], [opt.timeout], [opt.maxRetries], [opt.baseDelayMs], [opt.maxDelayMs], [opt.useShowLog] | 抓取鉅亨網台股新聞 |
+| WDwdataHub.fetchMoneydj | [opt], [opt.baseUrl], [opt.totalPages], [opt.timeout], [opt.maxRetries], [opt.baseDelayMs], [opt.maxDelayMs], [opt.pageDelayMs], [opt.onPageDone], [opt.useShowLog] | 抓取MoneyDJ台股新聞 |
+| WDwdataHub.fetchStatementdog | [opt], [opt.url], [opt.timeout], [opt.maxRetries], [opt.baseDelayMs], [opt.maxDelayMs], [opt.useShowLog] | 抓取財報狗最新新聞 |
+| WDwdataHub.fetchMops | [opt], [opt.pageUrl], [opt.apiUrl], [opt.maxRetries], [opt.useShowLog] | 抓取公開資訊觀測站(MOPS)今日重大訊息 |
+| WDwdataHub.fetchTwseStock | dateStr, [stockCode], [opt], [opt.baseUrl], [opt.timeout], [opt.maxRetries], [opt.baseDelayMs], [opt.maxDelayMs], [opt.useShowLog] | 抓取證交所(TWSE)上市股價 |
+| WDwdataHub.fetchTpexStock | dateStr, [stockCodes], [opt], [opt.baseUrl], [opt.timeout], [opt.maxRetries], [opt.baseDelayMs], [opt.maxDelayMs], [opt.useShowLog] | 抓取櫃買中心(TPEX)上櫃股價 |
+| WDwdataHub.fetchTwseMargin | dateStr, [stockCodes], [opt], [opt.baseUrl], [opt.timeout], [opt.maxRetries], [opt.baseDelayMs], [opt.maxDelayMs], [opt.useShowLog] | 抓取證交所(TWSE)上市融資融券 |
+| WDwdataHub.fetchTpexMargin | dateStr, [stockCodes], [opt], [opt.baseUrl], [opt.timeout], [opt.maxRetries], [opt.baseDelayMs], [opt.maxDelayMs], [opt.useShowLog] | 抓取櫃買中心(TPEX)上櫃融資融券 |
+| WDwdataHub.fetchTwseT86 | dateStr, [stockCodes], [opt], [opt.baseUrl], [opt.timeout], [opt.maxRetries], [opt.baseDelayMs], [opt.maxDelayMs], [opt.useShowLog] | 抓取證交所(TWSE)上市三大法人買賣超 |
+| WDwdataHub.fetchTpex3insti | dateStr, [stockCodes], [opt], [opt.baseUrl], [opt.timeout], [opt.maxRetries], [opt.baseDelayMs], [opt.maxDelayMs], [opt.useShowLog] | 抓取櫃買中心(TPEX)上櫃三大法人買賣超 |
+| WDwdataHub.fetchTaifex | dateStr, [opt], [opt.baseUrl], [opt.timeout], [opt.maxRetries], [opt.baseDelayMs], [opt.maxDelayMs], [opt.interRequestDelayMs], [opt.useShowLog] | 抓取期交所(TAIFEX)台指期相關資料 |
+| WDwdataHub.fetchTwDataHoliday | [checkDate], [opt], [opt.url], [opt.timeout], [opt.maxRetries], [opt.baseDelayMs], [opt.maxDelayMs], [opt.useShowLog] | 抓取台灣證券市場休市日期 |
+
+<!-- wpt:api:end -->
 
 ## Installation
 
@@ -201,3 +233,45 @@ npm test
 `npm test`預設不啟動任何瀏覽器：`test/fetchMops.test.mjs`中啟動安裝版Chrome之2個案例預設略過（pending）。要跑時設環境變數`W_TEST_INSTALLED_CHROME=1`（僅`1`有效），且本機須有Chrome（以`w-playwright`之`findSystemChrome`判斷，可由`CHROME_PATH`指定執行檔），每案經`w-playwright`啟動真Chrome一次（共2次）。在Windows上開啟前，建議先確認目前使用者之錯誤密碼次數為0（可設`W_PLAYWRIGHT_LOGON_GUARD=1`由`w-playwright`於啟動前檢查）。
 
 `fetchMops`之啟動選項與重試規則另以`w-playwright`之`setBrowserTypeForTest`替身驗證（`test/unit-fetchMopsLaunch.test.mjs`），上述開關由`test/unit-fetchMopsOptIn.test.mjs`驗證，兩者皆不啟動瀏覽器。
+
+## 用法
+
+下例以本機假伺服器代替訂閱源與證交所,離線可執行且不啟動瀏覽器;實際使用時給真實之訂閱源網址、不給 `baseUrl`(需連網).
+
+```alias
+import http from 'http'
+import WDwdataHub from 'w-dwdata-hub/src/WDwdataHub.mjs'
+
+let { fetchRSS, fetchTwseT86 } = WDwdataHub
+
+//本機假伺服器: 一個RSS訂閱源, 與證交所三大法人買賣超(T86)之合成回應
+let rss = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel><title>demo feed</title><link>http://127.0.0.1/</link><description>demo</description>
+<item><title>demo title</title><link>http://127.0.0.1/a</link><description>demo text</description><pubDate>Fri, 07 Aug 2026 01:00:00 GMT</pubDate></item>
+</channel></rss>`
+let t86 = {
+    stat: 'OK',
+    fields: ['證券代號', '證券名稱', '三大法人買賣超股數'],
+    data: [['2330', '台積電 ', '500,000'], ['2317', '鴻海 ', '-200,000']],
+}
+let server = http.createServer((req, res) => {
+    res.end(req.url.startsWith('/feed') ? rss : JSON.stringify(t86))
+})
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+let base = `http://127.0.0.1:${server.address().port}`
+
+//RSS或Atom訂閱源, time為UTC+8
+let items = await fetchRSS(`${base}/feed`, { useShowLog: false })
+console.log(items.length, items[0].time, items[0].title, items[0].from)
+// => 1 2026-08-07 09:00:00 demo title demo feed
+
+//上市三大法人買賣超, 指定個股
+let r = await fetchTwseT86('20260807', ['2330'], { baseUrl: base, useShowLog: false })
+console.log(r.source, r.data.length, r.data[0]['證券名稱'], r.data[0]['三大法人買賣超股數'])
+// => twse 1 台積電 500,000
+
+server.close()
+```
+
+## Documentation
+To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-dwdata-hub/global.html).
