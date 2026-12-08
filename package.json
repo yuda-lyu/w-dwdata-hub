@@ -1,14 +1,14 @@
 {
   "name": "w-dwdata-hub",
-  "version": "1.0.81",
+  "version": "1.0.82",
   "description": "自公開來源抓取新聞、評論文章與台股資料之下載工具集",
   "main": "dist/w-dwdata-hub.umd.js",
   "dependencies": {
     "cheerio": "^1.2.0",
     "rss-parser": "^3.13.0",
-    "w-fetch-web": "^1.0.88",
+    "w-fetch-web": "^1.0.89",
     "w-playwright": "^1.0.14",
-    "wsemi": "^1.9.109"
+    "wsemi": "^1.9.110"
   },
   "devDependencies": {
     "w-package-tools": "^1.1.40"
