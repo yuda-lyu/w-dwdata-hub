@@ -19,7 +19,7 @@ describe('fetchTpexMargin', function() {
         }
     })
 
-    it('日期格式錯誤與日期不合法之訊息不同', async function() {
+    it('日期格式錯誤與日期不合法皆回固定訊息且不帶傳入值', async function() {
         let r = []
         await fetchTpexMargin('2026-08-07', [], optFast)
             .catch((err) => {
@@ -30,8 +30,8 @@ describe('fetchTpexMargin', function() {
                 r.push(err.message)
             })
         let rr = [
-            '日期參數無效：格式須為 YYYYMMDD (收到 "2026-08-07")',
-            '日期參數無效：不合法的日期 (20260230)',
+            'invalid dateStr: must be a date string YYYYMMDD',
+            'invalid dateStr: must be a date string YYYYMMDD',
         ]
         assert.strict.deepEqual(r, rr)
     })
@@ -87,7 +87,7 @@ describe('fetchTpexMargin', function() {
             .catch((err) => {
                 r = err.message
             })
-        let rr = '指定個股 2330 不在上櫃融資融券資料中（可能為上市股或代碼有誤）'
+        let rr = '指定個股不在上櫃融資融券資料中（可能為上市股或代碼有誤）'
         assert.strict.deepEqual(r, rr)
     })
 

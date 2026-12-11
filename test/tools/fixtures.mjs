@@ -531,7 +531,18 @@ let guanchaArticleHtml = `<!DOCTYPE html><html><head><title>OPEC+宣布增产_�
 </body></html>`
 
 
+//標題與作者含雙引號、反斜線與冒號, 供斷言YAML frontmatter之轉義
+let guanchaArticleYamlHtml = `<!DOCTYPE html><html><head><title>甲"乙\\丙: 丁_观察者网</title></head><body>
+<div class="time"><span>2026-08-07
+12:00:00</span></div>
+<div class="content all-txt" id="cont">
+<p>【王"五\\】內文。</p>
+</div>
+</body></html>`
+
+
 export {
+    guanchaArticleYamlHtml,
     aiNews,
     rssXml,
     rssContentXml,

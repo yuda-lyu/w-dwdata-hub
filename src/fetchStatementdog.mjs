@@ -1,6 +1,6 @@
 import * as cheerio from 'cheerio'
-import get from 'lodash-es/get.js'
 import isestr from 'wsemi/src/isestr.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import fetchWithRetry from './fetchWithRetry.mjs'
 import getOptFetch from './getOptFetch.mjs'
 
@@ -69,10 +69,7 @@ let FALLBACK_DATE = 'time, [class*="date"], [class*="time"]'
 async function fetchStatementdog(opt = {}) {
 
     //url
-    let url = get(opt, 'url')
-    if (!isestr(url)) {
-        url = PAGE_URL
-    }
+    let url = getOptReader('w-dwdata-hub fetchStatementdog', opt)('url', PAGE_URL, isestr, 'a non-empty string', PAGE_URL)
 
     //optFetch
     let optFetch = getOptFetch(opt, DFLT)

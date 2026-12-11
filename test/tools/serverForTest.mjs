@@ -105,6 +105,10 @@ function serverForTest() {
             if (pathname === '/slow') {
                 let ms = parseInt(qs.get('ms') || '100', 10)
                 await new Promise((resolve) => setTimeout(resolve, ms))
+                if (qs.get('type') === 'article') {
+                    sendHtml(200, fx.guanchaArticleHtml)
+                    return
+                }
                 sendJson(200, { ok: true })
                 return
             }
@@ -369,6 +373,10 @@ function serverForTest() {
             }
             if (pathname === '/AnSheng/2026_08_07_800001.shtml') {
                 sendHtml(200, fx.guanchaArticleHtml)
+                return
+            }
+            if (pathname === '/AnSheng/2026_08_07_800002.shtml') {
+                sendHtml(200, fx.guanchaArticleYamlHtml)
                 return
             }
             if (pathname === '/AnSheng/2026_01_01_000000.shtml') {

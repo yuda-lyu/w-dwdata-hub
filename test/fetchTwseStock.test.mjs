@@ -27,7 +27,7 @@ describe('fetchTwseStock', function() {
                     r.push('resolved')
                 })
                 .catch((err) => {
-                    r.push(err.message.startsWith('dateStr 須為合法之 YYYYMMDD 字串'))
+                    r.push(err.message === 'invalid dateStr: must be a date string YYYYMMDD')
                 })
         }
         let rr = [true, true, true, true, true, true]
@@ -59,7 +59,7 @@ describe('fetchTwseStock', function() {
             .catch((err) => {
                 r = err.message
             })
-        let rr = 'TWSE 個股 2330 於 20260808 無交易資料（可能為假日或停盤）'
+        let rr = 'TWSE 個股於該日無交易資料（可能為假日或停盤）'
         assert.strict.deepEqual(r, rr)
     })
 

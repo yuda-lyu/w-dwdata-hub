@@ -28,7 +28,7 @@ describe('fetchWithRetry', function() {
                     r.push('resolved')
                 })
                 .catch((err) => {
-                    r.push(err.message.startsWith('url須為有效字串'))
+                    r.push(err.message === 'invalid url: must be a non-empty string')
                 })
         }
         let rr = [true, true, true, true, true]

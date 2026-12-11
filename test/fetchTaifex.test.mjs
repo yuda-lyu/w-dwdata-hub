@@ -19,7 +19,7 @@ describe('fetchTaifex', function() {
         }
     })
 
-    it('日期格式錯誤與日期不合法之訊息不同', async function() {
+    it('日期格式錯誤與日期不合法皆回固定訊息且不帶傳入值', async function() {
         let r = []
         await fetchTaifex('2026-08-07', optFast)
             .catch((err) => {
@@ -30,8 +30,8 @@ describe('fetchTaifex', function() {
                 r.push(err.message)
             })
         let rr = [
-            'dateStr 須為 YYYYMMDD 字串，得到: 2026-08-07',
-            'dateStr 非合法日期: 20260230',
+            'invalid dateStr: must be a date string YYYYMMDD',
+            'invalid dateStr: must be a date string YYYYMMDD',
         ]
         assert.strict.deepEqual(r, rr)
     })

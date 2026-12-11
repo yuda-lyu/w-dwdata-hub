@@ -1,5 +1,6 @@
 import get from 'lodash-es/get.js'
 import isestr from 'wsemi/src/isestr.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import fetchWithRetry from './fetchWithRetry.mjs'
 import getOptFetch from './getOptFetch.mjs'
 import isYmd from './isYmd.mjs'
@@ -27,7 +28,7 @@ let DFLT = {
  * 未指定或指定為'all'時走MI_INDEX取全市場收盤資料
  *
  * @param {String} dateStr 輸入日期YYYYMMDD字串
- * @param {String} [stockCode] 輸入股票代號字串，例如'2330'，省略或給'all'表示全市場
+ * @param {String} [stockCode] 輸入股票代號字串，須為1至10個英數字，例如'2330'，省略(undefined、null)或給'all'(不分大小寫)表示全市場；其餘值reject訊息'invalid stockCode: must be a stock code of 1 to 10 letters or digits, or all'
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {String} [opt.baseUrl='https://www.twse.com.tw'] 輸入證交所根網址字串，供測試或改指向鏡像時覆寫
  * @param {Integer} [opt.timeout=10000] 輸入單次請求逾時毫秒整數，預設10000
@@ -57,23 +58,24 @@ async function fetchTwseStock(dateStr, stockCode, opt = {}) {
 
     //check, 函數入口驗日期, 令程式化呼叫不繞過CLI之檢核
     if (!isYmd(dateStr)) {
-        throw new Error(`dateStr 須為合法之 YYYYMMDD 字串，得到: ${dateStr}`)
+        throw new Error('invalid dateStr: must be a date string YYYYMMDD')
     }
 
-    //baseUrl
-    let baseUrl = get(opt, 'baseUrl')
-    if (!isestr(baseUrl)) {
-        baseUrl = BASE_URL
+    //isSingleStock, 股票代號決定抓取範圍並併入網址, 給了而無效即拋錯
+    let isAll = stockCode === undefined || stockCode === null || (isestr(stockCode) && stockCode.toLowerCase() === 'all')
+    if (!isAll && !(typeof stockCode === 'string' && /^[0-9A-Za-z]{1,10}$/.test(stockCode))) {
+        throw new Error('invalid stockCode: must be a stock code of 1 to 10 letters or digits, or all')
     }
-    baseUrl = baseUrl.replace(/\/+$/, '')
+    let isSingleStock = !isAll
+    let stockNo = isSingleStock ? stockCode : 'ALLBUT0999'
+
+    //baseUrl
+    let rd = getOptReader('w-dwdata-hub fetchTwseStock', opt)
+    let baseUrl = rd('baseUrl', BASE_URL, isestr, 'a non-empty string', BASE_URL).replace(/\/+$/, '')
 
     //optFetch
     let optFetch = getOptFetch(opt, DFLT)
     let useShowLog = optFetch.useShowLog
-
-    //isSingleStock
-    let isSingleStock = isestr(stockCode) && stockCode.toLowerCase() !== 'all'
-    let stockNo = isSingleStock ? stockCode : 'ALLBUT0999'
 
     //url
     let url = ''
@@ -105,7 +107,7 @@ async function fetchTwseStock(dateStr, stockCode, opt = {}) {
         data.data = filtered
         if (filtered.length === 0) {
             //整月有資料但指定日無 → 當日停盤、假日或未開市
-            throw new Error(`TWSE 個股 ${stockCode} 於 ${dateStr} 無交易資料（可能為假日或停盤）`)
+            throw new Error('TWSE 個股於該日無交易資料（可能為假日或停盤）')
         }
     }
 

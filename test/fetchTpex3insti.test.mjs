@@ -19,7 +19,7 @@ describe('fetchTpex3insti', function() {
         }
     })
 
-    it('日期格式錯誤與日期不合法之訊息不同', async function() {
+    it('日期格式錯誤與日期不合法皆回固定訊息且不帶傳入值', async function() {
         let r = []
         await fetchTpex3insti('2026-08-07', [], optFast)
             .catch((err) => {
@@ -30,8 +30,8 @@ describe('fetchTpex3insti', function() {
                 r.push(err.message)
             })
         let rr = [
-            'dateStr must be YYYYMMDD, got: 2026-08-07',
-            'dateStr 不是合法日期: 20260230',
+            'invalid dateStr: must be a date string YYYYMMDD',
+            'invalid dateStr: must be a date string YYYYMMDD',
         ]
         assert.strict.deepEqual(r, rr)
     })

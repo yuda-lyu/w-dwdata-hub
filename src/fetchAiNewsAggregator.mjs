@@ -1,6 +1,7 @@
 import get from 'lodash-es/get.js'
 import isestr from 'wsemi/src/isestr.mjs'
 import isearr from 'wsemi/src/isearr.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import fetchWithRetry from './fetchWithRetry.mjs'
 import getOptFetch from './getOptFetch.mjs'
 import toDatetimeUTC8 from './toDatetimeUTC8.mjs'
@@ -56,10 +57,7 @@ let DFLT = {
 async function fetchAiNewsAggregator(opt = {}) {
 
     //url
-    let url = get(opt, 'url')
-    if (!isestr(url)) {
-        url = DATA_URL
-    }
+    let url = getOptReader('w-dwdata-hub fetchAiNewsAggregator', opt)('url', DATA_URL, isestr, 'a non-empty string', DATA_URL)
 
     //data
     let data = await fetchWithRetry(url, getOptFetch(opt, DFLT))

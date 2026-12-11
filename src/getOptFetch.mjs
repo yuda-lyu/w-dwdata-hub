@@ -1,11 +1,8 @@
-import get from 'lodash-es/get.js'
 import isbol from 'wsemi/src/isbol.mjs'
 import isobj from 'wsemi/src/isobj.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import isearr from 'wsemi/src/isearr.mjs'
-import ispint from 'wsemi/src/ispint.mjs'
-import isp0int from 'wsemi/src/isp0int.mjs'
-import cint from 'wsemi/src/cint.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 
 
 //各抓取函數共用之預設值
@@ -15,36 +12,19 @@ let DEFAULT_BASE_DELAY_MS = 5000
 let DEFAULT_MAX_DELAY_MS = 30000
 
 
-/**
- * 取得正整數設定值
- *
- * @param {Object} opt 輸入呼叫端設定物件
- * @param {Object} dflt 輸入各抓取函數之預設值物件
- * @param {String} key 輸入設定鍵名字串
- * @param {Integer} fallback 輸入無設定時之預設整數
- * @returns {Integer} 回傳正整數
- */
-function pickPint(opt, dflt, key, fallback) {
-
-    let v = get(opt, key)
-    if (ispint(v)) {
-        return cint(v)
-    }
-
-    v = get(dflt, key)
-    if (ispint(v)) {
-        return cint(v)
-    }
-
-    return fallback
-}
+//整數鍵之有效範圍: 計時毫秒為1~2147483647(超出即溢位), 次數為0~4294967295
+let SPEC_TIMER = { use: 'timer', min: 1 }
+let SPEC_COUNT = { use: 'count' }
+let DESC_TIMER = 'an integer from 1 to 2147483647'
+let DESC_COUNT = 'an integer from 0 to 4294967295'
 
 
 /**
  * 正規化抓取設定
  *
  * 各抓取函數之timeout、maxRetries、baseDelayMs、maxDelayMs與showLog皆可由呼叫端覆寫,
- * 未給者取該函數之預設值, 再未給者取全域預設值;
+ * 未給或無效者取該函數之預設值, 再未給或無效者取全域預設值;
+ * opt須為一般物件且只讀自有屬性; timeout、baseDelayMs、maxDelayMs須為1至2147483647之整數或其十進位字串, maxRetries須為0至4294967295;
  * responseType、encoding、headers、retryStatus與label屬各函數固有特性, 僅由dflt指定不開放覆寫
  *
  * @param {Object} [opt={}] 輸入呼叫端設定物件，預設{}
@@ -60,50 +40,39 @@ function pickPint(opt, dflt, key, fallback) {
  */
 function getOptFetch(opt = {}, dflt = {}) {
 
-    //maxRetries, 可為0故另行處理
-    let maxRetries = get(opt, 'maxRetries')
-    if (!isp0int(maxRetries)) {
-        maxRetries = get(dflt, 'maxRetries')
-    }
-    if (!isp0int(maxRetries)) {
-        maxRetries = DEFAULT_MAX_RETRIES
-    }
-    else {
-        maxRetries = cint(maxRetries)
+    //rdOpt讀呼叫端設定, rdDflt讀各函數之預設值
+    let rdOpt = getOptReader('w-dwdata-hub getOptFetch', opt)
+    let rdDflt = getOptReader('w-dwdata-hub getOptFetch', dflt)
+
+    //pickInt, 依opt、dflt、全域預設之順序取整數鍵
+    let pickInt = (key, spec, desc, fallback) => {
+        return rdOpt.int(key, rdDflt.int(key, fallback, spec, desc), spec, desc)
     }
 
     //useShowLog
-    let useShowLog = get(opt, 'useShowLog')
-    if (!isbol(useShowLog)) {
-        useShowLog = get(dflt, 'useShowLog')
-    }
-    if (!isbol(useShowLog)) {
-        useShowLog = true
-    }
+    let useShowLog = rdOpt('useShowLog', rdDflt('useShowLog', true, isbol, 'a boolean', 'true'), isbol, 'a boolean', 'true')
 
     let r = {
-        timeout: pickPint(opt, dflt, 'timeout', DEFAULT_TIMEOUT_MS),
-        maxRetries,
-        baseDelayMs: pickPint(opt, dflt, 'baseDelayMs', DEFAULT_BASE_DELAY_MS),
-        maxDelayMs: pickPint(opt, dflt, 'maxDelayMs', DEFAULT_MAX_DELAY_MS),
+        timeout: pickInt('timeout', SPEC_TIMER, DESC_TIMER, DEFAULT_TIMEOUT_MS),
+        maxRetries: pickInt('maxRetries', SPEC_COUNT, DESC_COUNT, DEFAULT_MAX_RETRIES),
+        baseDelayMs: pickInt('baseDelayMs', SPEC_TIMER, DESC_TIMER, DEFAULT_BASE_DELAY_MS),
+        maxDelayMs: pickInt('maxDelayMs', SPEC_TIMER, DESC_TIMER, DEFAULT_MAX_DELAY_MS),
         useShowLog,
     }
 
     //各函數固有特性, 不開放呼叫端覆寫
-    if (isestr(get(dflt, 'responseType'))) {
-        r.responseType = dflt.responseType
-    }
-    if (isestr(get(dflt, 'encoding'))) {
-        r.encoding = dflt.encoding
-    }
-    if (isobj(get(dflt, 'headers'))) {
-        r.headers = dflt.headers
-    }
-    if (isearr(get(dflt, 'retryStatus'))) {
-        r.retryStatus = dflt.retryStatus
-    }
-    if (isestr(get(dflt, 'label'))) {
-        r.label = dflt.label
+    let own = [
+        ['responseType', isestr],
+        ['encoding', isestr],
+        ['headers', isobj],
+        ['retryStatus', isearr],
+        ['label', isestr],
+    ]
+    for (let [key, check] of own) {
+        let v = rdDflt(key, null, check, 'a valid value', 'none')
+        if (v !== null) {
+            r[key] = v
+        }
     }
 
     return r

@@ -273,5 +273,36 @@ console.log(r.source, r.data.length, r.data[0]['證券名稱'], r.data[0]['三�
 server.close()
 ```
 
+## Breaking changes
+
+下一個發布版本起之行為改變:
+
+#### 設定讀取(全部公開函數之`opt`)
+- `opt`之設定鍵只在`opt`為一般物件(plain object)時採用,且只讀自身屬性;陣列、類別實例與由原型繼承之鍵視為未給(原會讀取)。指定抓取對象之資料引數(`fetchAisixiang`、`fetchGuancha`之`name`、`slug`、`keyword`、`id`、`aid`、`url`)與`fetchMoneydj`之`onPageDone`,讀法未改。
+- 新增`opt.debug`(布林,預設`false`):為`true`時,值無效而改用預設之鍵另以`opt.funLog`(未給則`console.warn`)提示;每行程每函數每鍵一次,訊息不含傳入之值。
+- 值無效者視為未給、取預設值,不拋錯。整數鍵收整數或其十進位字串(如`12`、`'12'`、`'1e3'`),不再收`'0x10'`、`Infinity`:
+  - `timeout`、`baseDelayMs`、`maxDelayMs`:1至2147483647(原超出者被Node計時器溢位成1毫秒)。
+  - `pageDelayMs`、`interRequestDelayMs`:0至2147483647。
+  - `maxRetries`:0至4294967295(原`Infinity`會無限重試)。
+  - `maxPages`、`totalPages`、`targetTotal`、`pageLimit`、`daysBack`與`fetchHackerNews`之`limit`:1至4294967295。
+
+#### 輸入拒絕(改為`reject`固定訊息,且不發出任何請求)
+- `fetchTpexStock`、`fetchTwseMargin`、`fetchTpexMargin`、`fetchTwseT86`、`fetchTpex3insti`之`stockCodes`:未給(`undefined`、`null`、空陣列)仍抓全市場;給了而非「非空字串之陣列」者拋`invalid stockCodes: must be an array of non-empty strings`(原:非陣列如字串`'2330'`靜默抓全市場,`fetchTwseMargin`與`fetchTpexMargin`並濾掉空字串)。
+- `fetchTwseStock`之`stockCode`:未給或`'all'`仍抓全市場;其他須為1至10個英數字之字串,否則拋`invalid stockCode: must be a stock code of 1 to 10 letters or digits, or all`(原:非字串如數字`2330`靜默抓全市場)。
+- `fetchAisixiang`之`aid`、`id`給了非空字串時須為純數字,`slug`只收字母、數字、`_`、`-`、`.`(不得含`..`、不得為`.`);`fetchGuancha`之`slug`只收英數、`_`、`-`。不符者拋`invalid opt.aid: …`、`invalid opt.id: …`或`invalid opt.slug: …`(原:接入網址路徑後照常請求)。
+- `fetchTwDataHoliday`:來源回傳之民國日期格式異常時整次`reject`(`API 回傳之民國日期格式異常`),不再產出含`NaN`之日期。
+
+#### 錯誤訊息字面(不再帶傳入值與回應內容)
+- 日期不合法:一律為`invalid dateStr: must be a date string YYYYMMDD`(原中英文數種訊息且附傳入值)。
+- 指定個股查無資料:訊息不再含代號與日期,例如`指定個股在該日之上櫃資料中查無資料（可能為上市股、代碼有誤、或當日無交易）`、`TWSE 個股於該日無交易資料（可能為假日或停盤）`。
+- 回應非JSON:`回傳非JSON格式(可能為維護頁面或網路中介)`,不再附回應前100字。
+- `fetchGuancha`之slug不存在訊息不再含slug。
+
+#### 文字與數值解析
+- HTML實體解碼(`fetchRSS`之`content`欄,`fetchAisixiang`、`fetchGuancha`之標題、作者名與正文):改用完整具名實體表(`&eacute;`、`&frac12;`等原保留原字串者現會解碼);`&ldquo;`、`&rdquo;`解為彎引號`“”`(原直引號`"`);只解一趟(`&amp;#65;`得`&#65;`,原得`A`);超界、代理區與`&#0;`之數值實體得`U+FFFD`(原超界者拋`RangeError`);`&#128;`至`&#159;`依HTML規則對映(如`&#150;`得`–`);`&nbsp;`仍解為一般空格。
+- `fetchTwseMargin`、`fetchTpexMargin`之數值欄:只收十進位整數寫法(含千分位),`'1.5'`、`'12abc'`得`0`(原得`1`、`12`),`'1e3'`得`1000`(原得`1`)。
+- `fetchTaifex`之數值欄:`'0x10'`、`'Infinity'`、全空白得`null`(原得`16`、`Infinity`、`0`)。
+- `fetchAisixiang`、`fetchGuancha`之markdown frontmatter:`title`、`author`、`source`內之`\`、`"`加跳脫,換行併為空格。
+
 ## Documentation
 To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-dwdata-hub/global.html).

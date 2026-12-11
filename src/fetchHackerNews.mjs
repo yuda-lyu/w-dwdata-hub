@@ -1,8 +1,9 @@
 import get from 'lodash-es/get.js'
 import isestr from 'wsemi/src/isestr.mjs'
 import isearr from 'wsemi/src/isearr.mjs'
-import ispint from 'wsemi/src/ispint.mjs'
+import iseint from 'wsemi/src/iseint.mjs'
 import cint from 'wsemi/src/cint.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import fetchWithRetry from './fetchWithRetry.mjs'
 import getOptFetch from './getOptFetch.mjs'
 import toDatetimeUTC8 from './toDatetimeUTC8.mjs'
@@ -62,15 +63,11 @@ let CONCURRENCY = 10
  */
 async function fetchHackerNews(limit = DEFAULT_LIMIT, opt = {}) {
 
-    //limit, 非正整數(如NaN或<=0)時改用預設值, 避免slice(0,NaN)靜默回傳空陣列
-    limit = ispint(limit) ? cint(limit) : DEFAULT_LIMIT
+    //limit, 非正整數(如NaN、<=0或'0x10')時改用預設值, 避免slice(0,NaN)靜默回傳空陣列
+    limit = iseint(limit, { use: 'count', min: 1 }) ? cint(limit) : DEFAULT_LIMIT
 
     //apiBase
-    let apiBase = get(opt, 'apiBase')
-    if (!isestr(apiBase)) {
-        apiBase = API_BASE
-    }
-    apiBase = apiBase.replace(/\/+$/, '')
+    let apiBase = getOptReader('w-dwdata-hub fetchHackerNews', opt)('apiBase', API_BASE, isestr, 'a non-empty string', API_BASE).replace(/\/+$/, '')
 
     //optFetch
     let optFetch = getOptFetch(opt, DFLT)

@@ -27,7 +27,7 @@ describe('fetchTpexStock', function() {
                     r.push('resolved')
                 })
                 .catch((err) => {
-                    r.push(err.message.startsWith('dateStr 須為合法之 YYYYMMDD 字串'))
+                    r.push(err.message === 'invalid dateStr: must be a date string YYYYMMDD')
                 })
         }
         let rr = [true, true, true, true]
@@ -61,7 +61,7 @@ describe('fetchTpexStock', function() {
             .catch((err) => {
                 r = err.message
             })
-        let rr = '指定個股 2330 在 20260807 之上櫃資料中查無資料（可能為上市股、代碼有誤、或當日無交易）'
+        let rr = '指定個股在該日之上櫃資料中查無資料（可能為上市股、代碼有誤、或當日無交易）'
         assert.strict.deepEqual(r, rr)
     })
 

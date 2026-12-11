@@ -1,8 +1,10 @@
 import get from 'lodash-es/get.js'
 import isestr from 'wsemi/src/isestr.mjs'
 import isearr from 'wsemi/src/isearr.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import fetchWithRetry from './fetchWithRetry.mjs'
 import getOptFetch from './getOptFetch.mjs'
+import getStockCodes from './getStockCodes.mjs'
 import isYmd from './isYmd.mjs'
 import toRocDate from './toRocDate.mjs'
 
@@ -92,7 +94,7 @@ function assertTpexFieldShape(fields) {
  * 套位置對應前先驗證欄位結構, 不符即拋錯以避免產生錯置之財務資料
  *
  * @param {String} dateStr 輸入日期YYYYMMDD字串
- * @param {Array} [stockCodes] 輸入股票代號字串陣列，省略或空陣列表示全市場
+ * @param {Array} [stockCodes] 輸入股票代號字串陣列，省略(undefined、null)或空陣列表示全市場；給了而非各元素皆為非空字串之陣列者reject訊息'invalid stockCodes: must be an array of non-empty strings'
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {String} [opt.baseUrl='https://www.tpex.org.tw'] 輸入櫃買中心根網址字串，供測試或改指向鏡像時覆寫
  * @param {Integer} [opt.timeout=15000] 輸入單次請求逾時毫秒整數，預設15000
@@ -120,28 +122,21 @@ function assertTpexFieldShape(fields) {
  */
 async function fetchTpex3insti(dateStr, stockCodes, opt = {}) {
 
-    //check
-    if (!isestr(dateStr) || !/^\d{8}$/.test(dateStr)) {
-        throw new Error(`dateStr must be YYYYMMDD, got: ${dateStr}`)
-    }
+    //check, isYmd含8碼格式與日曆合法性(例如20260230雖符合8碼但日期不存在), 訊息不帶傳入值
     if (!isYmd(dateStr)) {
-        //合法性驗證, 例如20260230雖符合8碼但日期不存在
-        throw new Error(`dateStr 不是合法日期: ${dateStr}`)
+        throw new Error('invalid dateStr: must be a date string YYYYMMDD')
     }
 
+    //targetCodes, 給了而無效即拋錯, 須於任何請求之前
+    let targetCodes = getStockCodes(stockCodes)
+
     //baseUrl
-    let baseUrl = get(opt, 'baseUrl')
-    if (!isestr(baseUrl)) {
-        baseUrl = BASE_URL
-    }
-    baseUrl = baseUrl.replace(/\/+$/, '')
+    let rd = getOptReader('w-dwdata-hub fetchTpex3insti', opt)
+    let baseUrl = rd('baseUrl', BASE_URL, isestr, 'a non-empty string', BASE_URL).replace(/\/+$/, '')
 
     //optFetch
     let optFetch = getOptFetch(opt, DFLT)
     let useShowLog = optFetch.useShowLog
-
-    //targetCodes
-    let targetCodes = isearr(stockCodes) ? stockCodes : []
 
     //url
     let rocDateStr = toRocDate(dateStr)

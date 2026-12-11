@@ -1,6 +1,6 @@
-import get from 'lodash-es/get.js'
 import isbol from 'wsemi/src/isbol.mjs'
 import isstr from 'wsemi/src/isstr.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import decodeEntities from './decodeEntities.mjs'
 
 
@@ -33,10 +33,7 @@ function htmlToMarkdown(html, opt = {}) {
     }
 
     //image
-    let image = get(opt, 'image')
-    if (!isbol(image)) {
-        image = false
-    }
+    let image = getOptReader('w-dwdata-hub htmlToMarkdown', opt)('image', false, isbol, 'a boolean', 'false')
 
     let s = html
 

@@ -1,10 +1,8 @@
 import get from 'lodash-es/get.js'
 import isestr from 'wsemi/src/isestr.mjs'
 import isearr from 'wsemi/src/isearr.mjs'
-import ispint from 'wsemi/src/ispint.mjs'
-import isp0int from 'wsemi/src/isp0int.mjs'
-import cint from 'wsemi/src/cint.mjs'
 import delay from 'wsemi/src/delay.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import fetchWithRetry from './fetchWithRetry.mjs'
 import getOptFetch from './getOptFetch.mjs'
 import toDatetimeUTC8 from './toDatetimeUTC8.mjs'
@@ -36,6 +34,11 @@ let DEFAULT_PAGE_LIMIT = 30
 let DEFAULT_DAYS_BACK = 10
 
 
+//正整數鍵之有效範圍
+let SPEC_POSITIVE = { use: 'count', min: 1 }
+let DESC_POSITIVE = 'an integer from 1 to 4294967295'
+
+
 /**
  * 抓取鉅亨網台股新聞
  *
@@ -47,7 +50,7 @@ let DEFAULT_DAYS_BACK = 10
  * @param {Integer} [opt.targetTotal=100] 輸入目標新聞則數正整數，預設100
  * @param {Integer} [opt.pageLimit=30] 輸入單頁請求則數正整數，預設30
  * @param {Integer} [opt.daysBack=10] 輸入回溯天數正整數，預設10
- * @param {Integer} [opt.pageDelayMs=500] 輸入頁間延遲毫秒整數，預設500
+ * @param {Integer} [opt.pageDelayMs=500] 輸入頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，預設500
  * @param {Integer} [opt.timeout=30000] 輸入單次請求逾時毫秒整數，預設30000
  * @param {Integer} [opt.maxRetries=10] 輸入最大重試次數整數，含初始共執行maxRetries+1次，預設10
  * @param {Integer} [opt.baseDelayMs=5000] 輸入重試之線性退避基礎毫秒整數，預設5000
@@ -73,47 +76,19 @@ let DEFAULT_DAYS_BACK = 10
  */
 async function fetchCnyes(opt = {}) {
 
+    //rd, 非一般物件、讀取拋錯、非預期之值皆視為未給而取預設
+    let rd = getOptReader('w-dwdata-hub fetchCnyes', opt)
+
     //url
-    let url = get(opt, 'url')
-    if (!isestr(url)) {
-        url = API_URL
-    }
+    let url = rd('url', API_URL, isestr, 'a non-empty string', API_URL)
 
-    //targetTotal
-    let targetTotal = get(opt, 'targetTotal')
-    if (!ispint(targetTotal)) {
-        targetTotal = DEFAULT_TARGET_TOTAL
-    }
-    else {
-        targetTotal = cint(targetTotal)
-    }
+    //targetTotal, pageLimit, daysBack
+    let targetTotal = rd.int('targetTotal', DEFAULT_TARGET_TOTAL, SPEC_POSITIVE, DESC_POSITIVE)
+    let pageLimit = rd.int('pageLimit', DEFAULT_PAGE_LIMIT, SPEC_POSITIVE, DESC_POSITIVE)
+    let daysBack = rd.int('daysBack', DEFAULT_DAYS_BACK, SPEC_POSITIVE, DESC_POSITIVE)
 
-    //pageLimit
-    let pageLimit = get(opt, 'pageLimit')
-    if (!ispint(pageLimit)) {
-        pageLimit = DEFAULT_PAGE_LIMIT
-    }
-    else {
-        pageLimit = cint(pageLimit)
-    }
-
-    //daysBack
-    let daysBack = get(opt, 'daysBack')
-    if (!ispint(daysBack)) {
-        daysBack = DEFAULT_DAYS_BACK
-    }
-    else {
-        daysBack = cint(daysBack)
-    }
-
-    //pageDelayMs
-    let pageDelayMs = get(opt, 'pageDelayMs')
-    if (!isp0int(pageDelayMs)) {
-        pageDelayMs = DEFAULT_PAGE_DELAY_MS
-    }
-    else {
-        pageDelayMs = cint(pageDelayMs)
-    }
+    //pageDelayMs, 0代表不延遲
+    let pageDelayMs = rd.int('pageDelayMs', DEFAULT_PAGE_DELAY_MS, { use: 'timer' }, 'an integer from 0 to 2147483647')
 
     //optFetch
     let optFetch = getOptFetch(opt, DFLT)

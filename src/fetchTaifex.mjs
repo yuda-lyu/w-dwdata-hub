@@ -1,8 +1,9 @@
 import get from 'lodash-es/get.js'
 import isestr from 'wsemi/src/isestr.mjs'
-import isp0int from 'wsemi/src/isp0int.mjs'
-import cint from 'wsemi/src/cint.mjs'
+import isenum from 'wsemi/src/isenum.mjs'
+import cdbl from 'wsemi/src/cdbl.mjs'
 import delay from 'wsemi/src/delay.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import fetchWithRetry from './fetchWithRetry.mjs'
 import getOptFetch from './getOptFetch.mjs'
 import isYmd from './isYmd.mjs'
@@ -124,13 +125,15 @@ function parseCSV(csvText) {
  */
 function parseNum(str) {
 
-    if (!str || str === '-' || str === '') {
+    //check, 非字串或空字串視為缺值
+    if (!isestr(str)) {
         return null
     }
 
-    let num = Number(str.replace(/,/g, ''))
+    //去千分位後須為有效數值('-'、空白與非十進位寫法皆為缺值)
+    let s = str.replace(/,/g, '')
 
-    return isNaN(num) ? null : num
+    return isenum(s) ? cdbl(s) : null
 }
 
 
@@ -320,7 +323,7 @@ async function fetchPCRatio(dateSlash, cfg) {
  * @param {Integer} [opt.maxRetries=10] 輸入最大重試次數整數，含初始共執行maxRetries+1次，預設10
  * @param {Integer} [opt.baseDelayMs=5000] 輸入重試之線性退避基礎毫秒整數，預設5000
  * @param {Integer} [opt.maxDelayMs=30000] 輸入重試之線性退避上限毫秒整數，預設30000
- * @param {Integer} [opt.interRequestDelayMs=1000] 輸入三支CSV之間隔毫秒整數，預設1000
+ * @param {Integer} [opt.interRequestDelayMs=1000] 輸入三支CSV之間隔毫秒整數，須為0至2147483647(0代表不間隔)，預設1000
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
  * @returns {Promise} 回傳Promise，resolve回傳結果物件{date,futures,institutional,pcRatio,errors}，日期無效或三支資料全失敗時reject回傳錯誤物件
  * @example
@@ -342,34 +345,22 @@ async function fetchPCRatio(dateSlash, cfg) {
  */
 async function fetchTaifex(dateStr, opt = {}) {
 
-    //check, 函數入口驗日期
-    if (!isestr(dateStr) || !/^\d{8}$/.test(dateStr)) {
-        throw new Error(`dateStr 須為 YYYYMMDD 字串，得到: ${dateStr}`)
-    }
+    //check, 函數入口驗日期, 訊息不帶傳入值
     if (!isYmd(dateStr)) {
-        throw new Error(`dateStr 非合法日期: ${dateStr}`)
+        throw new Error('invalid dateStr: must be a date string YYYYMMDD')
     }
 
     //baseUrl
-    let baseUrl = get(opt, 'baseUrl')
-    if (!isestr(baseUrl)) {
-        baseUrl = BASE_URL
-    }
-    baseUrl = baseUrl.replace(/\/+$/, '')
+    let rd = getOptReader('w-dwdata-hub fetchTaifex', opt)
+    let baseUrl = rd('baseUrl', BASE_URL, isestr, 'a non-empty string', BASE_URL).replace(/\/+$/, '')
 
     //cfg
     let optFetch = getOptFetch(opt, DFLT)
     let useShowLog = optFetch.useShowLog
     let cfg = { baseUrl, useShowLog, optFetch }
 
-    //interRequestDelayMs
-    let interRequestDelayMs = get(opt, 'interRequestDelayMs')
-    if (!isp0int(interRequestDelayMs)) {
-        interRequestDelayMs = DEFAULT_INTER_REQUEST_DELAY_MS
-    }
-    else {
-        interRequestDelayMs = cint(interRequestDelayMs)
-    }
+    //interRequestDelayMs, 0代表不間隔
+    let interRequestDelayMs = rd.int('interRequestDelayMs', DEFAULT_INTER_REQUEST_DELAY_MS, { use: 'timer' }, 'an integer from 0 to 2147483647')
 
     //dateSlash
     let dateSlash = `${dateStr.substring(0, 4)}/${dateStr.substring(4, 6)}/${dateStr.substring(6, 8)}`

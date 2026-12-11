@@ -2,9 +2,8 @@ import wpw from 'w-playwright'
 import get from 'lodash-es/get.js'
 import isbol from 'wsemi/src/isbol.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
-import isp0int from 'wsemi/src/isp0int.mjs'
-import cint from 'wsemi/src/cint.mjs'
 import delay from 'wsemi/src/delay.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 
 
 //公開資訊觀測站重大訊息頁與其查詢API
@@ -229,32 +228,18 @@ async function fetchTargetWithRetry(page, target, cfg) {
  */
 async function fetchMops(opt = {}) {
 
-    //pageUrl
-    let pageUrl = get(opt, 'pageUrl')
-    if (!isestr(pageUrl)) {
-        pageUrl = PAGE_URL
-    }
+    //rd, 非一般物件、讀取拋錯、非預期之值皆視為未給而取預設
+    let rd = getOptReader('w-dwdata-hub fetchMops', opt)
 
-    //apiUrl
-    let apiUrl = get(opt, 'apiUrl')
-    if (!isestr(apiUrl)) {
-        apiUrl = API_URL
-    }
+    //pageUrl, apiUrl
+    let pageUrl = rd('pageUrl', PAGE_URL, isestr, 'a non-empty string', PAGE_URL)
+    let apiUrl = rd('apiUrl', API_URL, isestr, 'a non-empty string', API_URL)
 
     //maxRetries
-    let maxRetries = get(opt, 'maxRetries')
-    if (!isp0int(maxRetries)) {
-        maxRetries = DEFAULT_MAX_RETRIES
-    }
-    else {
-        maxRetries = cint(maxRetries)
-    }
+    let maxRetries = rd.int('maxRetries', DEFAULT_MAX_RETRIES, { use: 'count' }, 'an integer from 0 to 4294967295')
 
     //useShowLog
-    let useShowLog = get(opt, 'useShowLog')
-    if (!isbol(useShowLog)) {
-        useShowLog = true
-    }
+    let useShowLog = rd('useShowLog', true, isbol, 'a boolean', 'true')
 
     //cfg
     let cfg = {

@@ -2,12 +2,11 @@ import fetchWebByCurl from 'w-fetch-web/src/fetchWebByCurl.mjs'
 import get from 'lodash-es/get.js'
 import isbol from 'wsemi/src/isbol.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
-import ispint from 'wsemi/src/ispint.mjs'
-import isp0int from 'wsemi/src/isp0int.mjs'
-import cint from 'wsemi/src/cint.mjs'
 import delay from 'wsemi/src/delay.mjs'
 import genClockTZ from 'wsemi/src/genClockTZ.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import decodeEntities from './decodeEntities.mjs'
+import yamlEscape from './yamlEscape.mjs'
 import htmlToMarkdown from './htmlToMarkdown.mjs'
 import extractDivContent from './extractDivContent.mjs'
 import safeFilename from './safeFilename.mjs'
@@ -32,6 +31,10 @@ let MAX_PAGES = 50
 
 //預設值
 let DEFAULT_MAX_RETRIES = 5
+
+
+//使用端給定之slug格式(併入網址路徑)
+let SLUG_RE = /^[A-Za-z0-9_-]+$/
 
 
 //偵測首頁之門檻, 首頁底部A-Z作者索引實測有約22個<dt>[A-Z]</dt>, 真實list頁為0個
@@ -89,36 +92,20 @@ let KNOWN_TOPICS = [
  */
 function getCfg(opt = {}) {
 
+    //rd, 非一般物件、讀取拋錯、非預期之值皆視為未給而取預設
+    let rd = getOptReader('w-dwdata-hub fetchGuancha', opt)
+
     //baseUrl
-    let baseUrl = get(opt, 'baseUrl')
-    if (!isestr(baseUrl)) {
-        baseUrl = BASE_URL
-    }
-    baseUrl = baseUrl.replace(/\/+$/, '')
+    let baseUrl = rd('baseUrl', BASE_URL, isestr, 'a non-empty string', BASE_URL).replace(/\/+$/, '')
 
     //maxRetries
-    let maxRetries = get(opt, 'maxRetries')
-    if (!isp0int(maxRetries)) {
-        maxRetries = DEFAULT_MAX_RETRIES
-    }
-    else {
-        maxRetries = cint(maxRetries)
-    }
+    let maxRetries = rd.int('maxRetries', DEFAULT_MAX_RETRIES, { use: 'count' }, 'an integer from 0 to 4294967295')
 
-    //timeoutMs
-    let timeoutMs = get(opt, 'timeout')
-    if (!ispint(timeoutMs)) {
-        timeoutMs = null
-    }
-    else {
-        timeoutMs = cint(timeoutMs)
-    }
+    //timeoutMs, 未給或無效時不傳, 由w-fetch-web取其預設
+    let timeoutMs = rd.int('timeout', null, { use: 'timer', min: 1 }, 'an integer from 1 to 2147483647')
 
     //useShowLog
-    let useShowLog = get(opt, 'useShowLog')
-    if (!isbol(useShowLog)) {
-        useShowLog = true
-    }
+    let useShowLog = rd('useShowLog', true, isbol, 'a boolean', 'true')
 
     //optFetch
     let optFetch = { userAgent: USER_AGENT, referer: baseUrl, maxRetries }
@@ -126,23 +113,11 @@ function getCfg(opt = {}) {
         optFetch.timeoutMs = timeoutMs
     }
 
-    //pageDelayMs
-    let pageDelayMs = get(opt, 'pageDelayMs')
-    if (!isp0int(pageDelayMs)) {
-        pageDelayMs = PAGE_DELAY_MS
-    }
-    else {
-        pageDelayMs = cint(pageDelayMs)
-    }
+    //pageDelayMs, 0代表不延遲
+    let pageDelayMs = rd.int('pageDelayMs', PAGE_DELAY_MS, { use: 'timer' }, 'an integer from 0 to 2147483647')
 
-    //maxPages
-    let maxPages = get(opt, 'maxPages')
-    if (!ispint(maxPages)) {
-        maxPages = MAX_PAGES
-    }
-    else {
-        maxPages = Math.min(cint(maxPages), MAX_PAGES)
-    }
+    //maxPages, 上限為MAX_PAGES
+    let maxPages = Math.min(rd.int('maxPages', MAX_PAGES, { use: 'count', min: 1 }, 'a positive integer'), MAX_PAGES)
 
     return { baseUrl, useShowLog, pageDelayMs, maxPages, optFetch }
 }
@@ -339,7 +314,7 @@ async function fetchAllListPages(slug, cfg) {
         //偵測「不存在的slug被302跳首頁」
         if (isHomepageHtml(html)) {
             if (page === 1) {
-                let err = new Error(`slug "${slug}" 不存在：請求 list 頁被觀察者網 302 導向首頁。`)
+                let err = new Error('slug 不存在：請求 list 頁被觀察者網 302 導向首頁。')
                 err.reason = 'redirected-to-homepage'
                 throw err
             }
@@ -383,7 +358,7 @@ async function fetchAllListPages(slug, cfg) {
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {String} [opt.baseUrl='https://www.guancha.cn'] 輸入網站根網址字串，供測試或改指向鏡像時覆寫
  * @param {Integer} [opt.maxRetries=5] 輸入最大重試次數整數，預設5
- * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，預設1000
+ * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，預設1000
  * @param {Integer} [opt.maxPages=50] 輸入翻頁上限正整數，上限為50，預設50
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
  * @returns {Promise} 回傳Promise，resolve回傳作者物件陣列，各物件為{slug,name,letter}
@@ -473,10 +448,10 @@ function lookupTopic(name) {
  *
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {String} [opt.name] 輸入作者中文名字串，與slug擇一必填
- * @param {String} [opt.slug] 輸入作者slug字串，與name擇一必填
+ * @param {String} [opt.slug] 輸入作者slug字串，與name擇一必填，須為英數字、_或-組成，不符者reject
  * @param {String} [opt.baseUrl='https://www.guancha.cn'] 輸入網站根網址字串，供測試或改指向鏡像時覆寫
  * @param {Integer} [opt.maxRetries=5] 輸入最大重試次數整數，預設5
- * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，預設1000
+ * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，預設1000
  * @param {Integer} [opt.maxPages=50] 輸入翻頁上限正整數，上限為50，預設50
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
  * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,query,resolved,fetched_at,count,items}，name與slug皆未給時reject回傳錯誤物件
@@ -509,6 +484,10 @@ async function fetchAuthorArticles(opt = {}) {
     let slug = get(opt, 'slug')
     if (!isestr(slug)) {
         slug = ''
+    }
+    //slug併入網址路徑, 給了而格式不符即拋錯, 須於任何請求之前
+    if (slug && !SLUG_RE.test(slug)) {
+        throw new Error('invalid opt.slug: must be a string of letters, digits, _ or -')
     }
     if (!name && !slug) {
         throw new Error('需要 name 或 slug')
@@ -681,10 +660,10 @@ async function fetchTitleArticles(keyword, opt = {}) {
  *
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {String} [opt.name] 輸入主題中文名字串，與slug擇一必填
- * @param {String} [opt.slug] 輸入主題slug字串，與name擇一必填
+ * @param {String} [opt.slug] 輸入主題slug字串，與name擇一必填，須為英數字、_或-組成，不符者reject
  * @param {String} [opt.baseUrl='https://www.guancha.cn'] 輸入網站根網址字串，供測試或改指向鏡像時覆寫
  * @param {Integer} [opt.maxRetries=5] 輸入最大重試次數整數，預設5
- * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，預設1000
+ * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，預設1000
  * @param {Integer} [opt.maxPages=50] 輸入翻頁上限正整數，上限為50，預設50
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
  * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,query,resolved,fetched_at,count,items}，name與slug皆未給時reject回傳錯誤物件
@@ -717,6 +696,10 @@ async function fetchTopicArticles(opt = {}) {
     let slug = get(opt, 'slug')
     if (!isestr(slug)) {
         slug = ''
+    }
+    //slug併入網址路徑, 給了而格式不符即拋錯, 須於任何請求之前
+    if (slug && !SLUG_RE.test(slug)) {
+        throw new Error('invalid opt.slug: must be a string of letters, digits, _ or -')
     }
     if (!name && !slug) {
         throw new Error('需要 name 或 slug')
@@ -789,7 +772,7 @@ async function fetchTopicArticles(opt = {}) {
  * @param {String} opt.url 輸入文章網址字串
  * @param {String} [opt.baseUrl='https://www.guancha.cn'] 輸入網站根網址字串，供測試或改指向鏡像時覆寫
  * @param {Integer} [opt.maxRetries=5] 輸入最大重試次數整數，預設5
- * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，預設1000
+ * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，預設1000
  * @param {Integer} [opt.maxPages=50] 輸入翻頁上限正整數，上限為50，預設50
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
  * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,url,title,author,published,chars,markdown}，url非有效字串時reject回傳錯誤物件
@@ -857,14 +840,13 @@ async function fetchArticle(opt = {}) {
     let created = genClockTZ('Asia/Taipei').date8()
     let body = htmlToMarkdown(contentBlock, { image: true })
 
-    //YAML frontmatter, 雙引號escape內含雙引號
-    let yamlEscape = (s) => String(s).replace(/"/g, '\\"')
+    //YAML frontmatter, 雙引號字串值一律轉義
     let markdown =
 `---
 title: "${yamlEscape(title)}"
-source: "${url}"
+source: "${yamlEscape(url)}"
 author: "${yamlEscape(author)}"
-published: "${pubTime}"
+published: "${yamlEscape(pubTime)}"
 created: ${created}
 description:
 ---

@@ -19,7 +19,7 @@ describe('fetchTwseMargin', function() {
         }
     })
 
-    it('日期格式錯誤與日期不合法之訊息不同', async function() {
+    it('日期格式錯誤與日期不合法皆回固定訊息且不帶傳入值', async function() {
         let r = []
         await fetchTwseMargin('2026-08-07', [], optFast)
             .catch((err) => {
@@ -30,8 +30,8 @@ describe('fetchTwseMargin', function() {
                 r.push(err.message)
             })
         let rr = [
-            '日期參數無效：格式須為 YYYYMMDD (收到 "2026-08-07")',
-            '日期參數無效：不合法的日期 (20260230)',
+            'invalid dateStr: must be a date string YYYYMMDD',
+            'invalid dateStr: must be a date string YYYYMMDD',
         ]
         assert.strict.deepEqual(r, rr)
     })
@@ -74,7 +74,7 @@ describe('fetchTwseMargin', function() {
             .catch((err) => {
                 r = err.message
             })
-        let rr = '指定個股 6488 不在上市融資融券資料中（可能為上櫃股或代碼有誤）'
+        let rr = '指定個股不在上市融資融券資料中（可能為上櫃股或代碼有誤）'
         assert.strict.deepEqual(r, rr)
     })
 

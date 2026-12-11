@@ -1,8 +1,10 @@
 import get from 'lodash-es/get.js'
 import isestr from 'wsemi/src/isestr.mjs'
 import isearr from 'wsemi/src/isearr.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import fetchWithRetry from './fetchWithRetry.mjs'
 import getOptFetch from './getOptFetch.mjs'
+import getStockCodes from './getStockCodes.mjs'
 import isYmd from './isYmd.mjs'
 import parseIntComma from './parseIntComma.mjs'
 
@@ -32,7 +34,7 @@ let MIN_FIELDS = 16
  * 選表先以標題「融資融券彙總」精確比對, 失敗則退而以欄位同時含「融資」與「融券」比對, 提升schema改版容忍度
  *
  * @param {String} dateStr 輸入日期YYYYMMDD字串
- * @param {Array} [stockCodes] 輸入股票代號字串陣列，省略或空陣列表示全市場
+ * @param {Array} [stockCodes] 輸入股票代號字串陣列，省略(undefined、null)或空陣列表示全市場；給了而非各元素皆為非空字串之陣列者reject訊息'invalid stockCodes: must be an array of non-empty strings'
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {String} [opt.baseUrl='https://www.twse.com.tw'] 輸入證交所根網址字串，供測試或改指向鏡像時覆寫
  * @param {Integer} [opt.timeout=15000] 輸入單次請求逾時毫秒整數，預設15000
@@ -60,27 +62,21 @@ let MIN_FIELDS = 16
  */
 async function fetchTwseMargin(dateStr, stockCodes, opt = {}) {
 
-    //check
-    if (!isestr(dateStr) || !/^\d{8}$/.test(dateStr)) {
-        throw new Error(`日期參數無效：格式須為 YYYYMMDD (收到 "${dateStr}")`)
-    }
+    //check, 訊息不帶傳入值
     if (!isYmd(dateStr)) {
-        throw new Error(`日期參數無效：不合法的日期 (${dateStr})`)
+        throw new Error('invalid dateStr: must be a date string YYYYMMDD')
     }
 
+    //targetCodes, 給了而無效即拋錯, 須於任何請求之前
+    let targetCodes = getStockCodes(stockCodes)
+
     //baseUrl
-    let baseUrl = get(opt, 'baseUrl')
-    if (!isestr(baseUrl)) {
-        baseUrl = BASE_URL
-    }
-    baseUrl = baseUrl.replace(/\/+$/, '')
+    let rd = getOptReader('w-dwdata-hub fetchTwseMargin', opt)
+    let baseUrl = rd('baseUrl', BASE_URL, isestr, 'a non-empty string', BASE_URL).replace(/\/+$/, '')
 
     //optFetch
     let optFetch = getOptFetch(opt, DFLT)
     let useShowLog = optFetch.useShowLog
-
-    //targetCodes
-    let targetCodes = isearr(stockCodes) ? stockCodes.filter(Boolean) : []
 
     //url
     let url = `${baseUrl}/rwd/zh/marginTrading/MI_MARGN?date=${dateStr}&selectType=ALL&response=json`
@@ -127,7 +123,7 @@ async function fetchTwseMargin(dateStr, stockCodes, opt = {}) {
     if (targetCodes.length > 0) {
         rows = rows.filter((row) => targetCodes.includes(String(row[0] || '').trim()))
         if (rows.length === 0) {
-            throw new Error(`指定個股 ${targetCodes.join(',')} 不在上市融資融券資料中（可能為上櫃股或代碼有誤）`)
+            throw new Error('指定個股不在上市融資融券資料中（可能為上櫃股或代碼有誤）')
         }
     }
 

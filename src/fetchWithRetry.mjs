@@ -4,9 +4,8 @@ import isestr from 'wsemi/src/isestr.mjs'
 import isearr from 'wsemi/src/isearr.mjs'
 import isobj from 'wsemi/src/isobj.mjs'
 import ispint from 'wsemi/src/ispint.mjs'
-import isp0int from 'wsemi/src/isp0int.mjs'
-import cint from 'wsemi/src/cint.mjs'
-import delay from 'wsemi/src/delay.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
+import pmRetry from 'wsemi/src/pmRetry.mjs'
 
 
 //預設User-Agent, 各資料來源網站多會擋無User-Agent之請求
@@ -18,6 +17,13 @@ let DEFAULT_TIMEOUT_MS = 30000
 let DEFAULT_MAX_RETRIES = 10
 let DEFAULT_BASE_DELAY_MS = 5000
 let DEFAULT_MAX_DELAY_MS = 30000
+
+
+//整數鍵之有效範圍: 計時毫秒為1~2147483647(超出即溢位), 次數為0~4294967295
+let SPEC_TIMER = { use: 'timer', min: 1 }
+let SPEC_COUNT = { use: 'count' }
+let DESC_TIMER = 'an integer from 1 to 2147483647'
+let DESC_COUNT = 'an integer from 0 to 4294967295'
 
 
 //視為暫時性故障之網路層錯誤碼, node內建fetch(undici)會把底層錯誤掛於err.cause
@@ -123,7 +129,8 @@ async function fetchOnce(url, cfg) {
             return JSON.parse(text)
         }
         catch (err) {
-            throw new Error(`回傳非JSON格式(可能為維護頁面或網路中介): ${text.slice(0, 100)}`)
+            //訊息不帶回應內容(固定詞彙)
+            throw new Error('回傳非JSON格式(可能為維護頁面或網路中介)')
         }
 
     }
@@ -137,9 +144,10 @@ async function fetchOnce(url, cfg) {
  * 以node內建fetch抓取資料並自動重試
  *
  * 特點：
- * HTTP 5xx與429及網路層錯誤(含逾時)會自動重試，採線性退避baseDelayMs*attempt並以maxDelayMs為上限；
+ * HTTP 5xx與429及網路層錯誤(含逾時)會自動重試，採線性退避baseDelayMs*attempt並以maxDelayMs為上限(以wsemi pmRetry執行)；
  * HTTP 4xx(429除外)預設不重試，可由opt.retryStatus指定額外可重試狀態碼(如403、404)；
- * responseType為'json'時先取原始文字再自行JSON.parse，令維護頁面能產生可讀錯誤訊息
+ * responseType為'json'時先取原始文字再自行JSON.parse，令維護頁面能產生可讀錯誤訊息；
+ * opt須為一般物件且只讀自有屬性，未給或無效之鍵取預設值
  *
  * @param {String} url 輸入待抓取網址字串
  * @param {Object} [opt={}] 輸入設定物件，預設{}
@@ -148,14 +156,14 @@ async function fetchOnce(url, cfg) {
  * @param {String} [opt.body=null] 輸入請求主體字串，預設null代表無主體
  * @param {String} [opt.responseType='json'] 輸入回應解析方式字串，可為'json'、'text'、'arrayBuffer'，預設'json'
  * @param {String} [opt.encoding=''] 輸入responseType為'text'時之解碼字串，例如'big5'，預設''代表utf-8
- * @param {Integer} [opt.timeout=30000] 輸入單次請求逾時毫秒整數，預設30000
- * @param {Integer} [opt.maxRetries=10] 輸入最大重試次數整數，含初始共執行maxRetries+1次，預設10
- * @param {Integer} [opt.baseDelayMs=5000] 輸入線性退避之基礎毫秒整數，預設5000
- * @param {Integer} [opt.maxDelayMs=30000] 輸入線性退避之上限毫秒整數，預設30000
+ * @param {Integer} [opt.timeout=30000] 輸入單次請求逾時毫秒整數，須為1至2147483647，預設30000
+ * @param {Integer} [opt.maxRetries=10] 輸入最大重試次數整數，須為0至4294967295，含初始共執行maxRetries+1次，預設10
+ * @param {Integer} [opt.baseDelayMs=5000] 輸入線性退避之基礎毫秒整數，須為1至2147483647，預設5000
+ * @param {Integer} [opt.maxDelayMs=30000] 輸入線性退避之上限毫秒整數，須為1至2147483647，預設30000
  * @param {Array} [opt.retryStatus=[]] 輸入額外視為可重試之HTTP狀態碼陣列，例如[403]，預設[]
- * @param {String} [opt.label=''] 輸入重試訊息前綴字串，預設''
+ * @param {String} [opt.label='fetchWithRetry'] 輸入重試訊息前綴字串，預設'fetchWithRetry'
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示重試訊息布林值，預設true
- * @returns {Promise} 回傳Promise，resolve回傳解析後資料，responseType為'json'時回物件、'text'時回字串、'arrayBuffer'時回ArrayBuffer，重試耗盡或遇不可重試錯誤時reject回傳錯誤物件
+ * @returns {Promise} 回傳Promise，resolve回傳解析後資料，responseType為'json'時回物件、'text'時回字串、'arrayBuffer'時回ArrayBuffer，重試耗盡或遇不可重試錯誤時reject回傳錯誤物件；url非有效字串時reject訊息'invalid url: must be a non-empty string'
  * @example
  *
  * import fetchWithRetry from './src/fetchWithRetry.mjs'
@@ -177,126 +185,59 @@ async function fetchWithRetry(url, opt = {}) {
 
     //check
     if (!isestr(url)) {
-        throw new Error(`url須為有效字串, 得到: ${url}`)
+        throw new Error('invalid url: must be a non-empty string')
     }
+
+    //rd, 一般鍵: 非一般物件、讀取拋錯、非預期之值皆視為未給而取預設
+    let rd = getOptReader('w-dwdata-hub fetchWithRetry', opt)
 
     //method
-    let method = get(opt, 'method')
-    if (!isestr(method)) {
-        method = 'GET'
-    }
+    let method = rd('method', 'GET', isestr, 'a non-empty string', 'GET')
 
     //headers
-    let headers = get(opt, 'headers')
-    if (!isobj(headers)) {
-        headers = {}
-    }
+    let headers = rd('headers', {}, isobj, 'an object', '{}')
     if (!isestr(get(headers, 'User-Agent'))) {
         headers = { 'User-Agent': DEFAULT_UA, ...headers }
     }
 
     //body
-    let body = get(opt, 'body', null)
-    if (!isestr(body)) {
-        body = null
-    }
+    let body = rd('body', null, isestr, 'a non-empty string', 'null')
 
     //responseType
-    let responseType = get(opt, 'responseType')
-    if (responseType !== 'text' && responseType !== 'arrayBuffer') {
-        responseType = 'json'
-    }
+    let responseType = rd('responseType', 'json', (v) => v === 'text' || v === 'arrayBuffer' || v === 'json', 'one of json, text or arrayBuffer', 'json')
 
     //encoding
-    let encoding = get(opt, 'encoding')
-    if (!isestr(encoding)) {
-        encoding = ''
-    }
+    let encoding = rd('encoding', '', isestr, 'a non-empty string', 'utf-8')
 
-    //timeout
-    let timeout = get(opt, 'timeout')
-    if (!ispint(timeout)) {
-        timeout = DEFAULT_TIMEOUT_MS
-    }
-    else {
-        timeout = cint(timeout)
-    }
-
-    //maxRetries
-    let maxRetries = get(opt, 'maxRetries')
-    if (!isp0int(maxRetries)) {
-        maxRetries = DEFAULT_MAX_RETRIES
-    }
-    else {
-        maxRetries = cint(maxRetries)
-    }
-
-    //baseDelayMs
-    let baseDelayMs = get(opt, 'baseDelayMs')
-    if (!ispint(baseDelayMs)) {
-        baseDelayMs = DEFAULT_BASE_DELAY_MS
-    }
-    else {
-        baseDelayMs = cint(baseDelayMs)
-    }
-
-    //maxDelayMs
-    let maxDelayMs = get(opt, 'maxDelayMs')
-    if (!ispint(maxDelayMs)) {
-        maxDelayMs = DEFAULT_MAX_DELAY_MS
-    }
-    else {
-        maxDelayMs = cint(maxDelayMs)
-    }
+    //timeout, maxRetries, baseDelayMs, maxDelayMs
+    let timeout = rd.int('timeout', DEFAULT_TIMEOUT_MS, SPEC_TIMER, DESC_TIMER)
+    let maxRetries = rd.int('maxRetries', DEFAULT_MAX_RETRIES, SPEC_COUNT, DESC_COUNT)
+    let baseDelayMs = rd.int('baseDelayMs', DEFAULT_BASE_DELAY_MS, SPEC_TIMER, DESC_TIMER)
+    let maxDelayMs = rd.int('maxDelayMs', DEFAULT_MAX_DELAY_MS, SPEC_TIMER, DESC_TIMER)
 
     //retryStatus
-    let retryStatus = get(opt, 'retryStatus')
-    if (!isearr(retryStatus)) {
-        retryStatus = []
-    }
+    let retryStatus = rd('retryStatus', [], isearr, 'a non-empty array', '[]')
 
     //label
-    let label = get(opt, 'label')
-    if (!isestr(label)) {
-        label = 'fetchWithRetry'
-    }
+    let label = rd('label', 'fetchWithRetry', isestr, 'a non-empty string', 'fetchWithRetry')
 
     //useShowLog
-    let useShowLog = get(opt, 'useShowLog')
-    if (!isbol(useShowLog)) {
-        useShowLog = true
-    }
+    let useShowLog = rd('useShowLog', true, isbol, 'a boolean', 'true')
 
     //cfg
     let cfg = { method, headers, body, responseType, encoding, timeout }
 
-    let lastError = null
-    for (let attempt = 1; attempt <= maxRetries + 1; attempt++) {
-
-        try {
-            return await fetchOnce(url, cfg)
-        }
-        catch (err) {
-            lastError = err
-
-            //check, 不可重試或已用盡次數則直接拋出
-            let attemptsLeft = maxRetries + 1 - attempt
-            if (!isRetryableError(err, retryStatus) || attemptsLeft <= 0) {
-                throw err
-            }
-
-            //線性退避
-            let ms = Math.min(baseDelayMs * attempt, maxDelayMs)
+    //pmRetry, 僅可重試之錯誤才重試, 最後一次之錯誤原樣reject
+    return pmRetry(() => fetchOnce(url, cfg), {
+        maxAttempts: maxRetries + 1,
+        delayMs: (n) => Math.min(baseDelayMs * n, maxDelayMs), //線性退避
+        shouldRetry: (r) => r.status === 'rejected' && isRetryableError(r.reason, retryStatus),
+        onRetry: (r, n, ms) => {
             if (useShowLog) {
-                console.warn(`[${label}][Retry ${attempt}/${maxRetries}] ${err.message} — 等待 ${ms / 1000}s 後重試...`)
+                console.warn(`[${label}][Retry ${n}/${maxRetries}] ${r.reason.message} — 等待 ${ms / 1000}s 後重試...`)
             }
-            await delay(ms)
-
-        }
-
-    }
-
-    throw lastError
+        },
+    })
 }
 
 

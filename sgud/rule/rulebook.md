@@ -60,6 +60,10 @@
 | 其他 `src/fetch*.mjs` 與共用函數 | 同名 `test/<名>.test.mjs` |
 | 依賴、`toolg/` | 副本建 dist 驗證(R-DWH-PW-03) |
 | 日期與時間處理(`isYmd`、`toDatetimeUTC8`、`fetchArticle` 之 `created`) | `test/isYmd.test.mjs`、`test/toDatetimeUTC8.test.mjs`、`test/fetchAisixiang.test.mjs`、`test/fetchGuancha.test.mjs`(輔助 `test/tools/runInTz.mjs`、`tzRunner.mjs`、`withHostClock.mjs`) |
+| `opt` 讀取(`getOptFetch`、各 `fetch*` 之 `getOptReader`、`htmlToMarkdown`) | `test/unit-optReading.test.mjs`(輔助 `test/tools/offlineFetch.mjs`、`spyTimers.mjs`) |
+| 輸入拒絕與錯誤訊息(`getStockCodes`、`stockCode`、`aid`／`id`／`slug`、民國日期、固定訊息) | `test/unit-inputGuards.test.mjs` |
+| `decodeEntities`、`parseIntComma`、`parseNum`、`yamlEscape` | `test/unit-textHandling.test.mjs`、`test/decodeEntities.test.mjs` |
+| `fetchWithRetry` 重試政策(`wsemi` `pmRetry`) | `test/unit-fetchWithRetryPolicy.test.mjs`、`test/fetchWithRetry.test.mjs` |
 
 全套:`npm test`(`mocha --parallel "test/*.test.mjs" --timeout 180000`),預設不啟動任何瀏覽器(2 個真 Chrome 案例 pending);設 `W_TEST_INSTALLED_CHROME=1` 時啟動真 Chrome 2 次.
 
@@ -70,6 +74,7 @@
 - 未帶時區之常見寫法之日期與時間字串視作台北牆鐘時間(原依主機時區解讀;Asia/Taipei 主機之輸出,除台灣日光節約時間期間〔如 1979 年〕之字串外不變);帶時區標示者仍換算.
 - `fetchTwDataHoliday` 之 `checkDate` 為日曆不存在之日期(如 '20260230')時略過單日比對(原回 `isHoliday:false`).
 - 本套件測試:真 Chrome 案例改為 `W_TEST_INSTALLED_CHROME=1` 才執行.
+- 設定讀取收嚴、給了而無效之資料識別值改拒收、錯誤訊息不帶值、實體解碼與數值解析之改變(未發布):逐項見 README〈Breaking changes〉.
 
 ## 四、日期與時間處理
 
@@ -107,4 +112,41 @@
 
 - 規則:西元與民國年之換算(`toRocDate`、`fetchTwDataHoliday` 之 `rocToWestern`)為本套件領域轉換,`wsemi` 無對應,維持;`package.json` 之 `dependencies` 不宣告 `dayjs`(由 `wsemi` 提供;建置時併入 UMD).
 - 盤點:`rg -n "\"dayjs\"" package.json` 應為 0 命中.
+- 狀態:已套.
+
+## 五、參數讀取、輸入拒絕與錯誤訊息
+
+### R-DWH-IN-01 opt 一律經 getOptReader
+
+- 規則:公開函數與 `getOptFetch`、`fetchWithRetry`、`htmlToMarkdown` 之 `opt` 鍵一律以 `wsemi` 之 `getOptReader` 讀(只認一般物件之自身屬性;給了而無效視為未給);整數鍵以 `rd.int` 帶明確範圍:計時毫秒 `{ use: 'timer', min: 1 }`(頁間延遲允許 0 者 `{ use: 'timer' }`)、次數 `{ use: 'count' }`、上限類 `{ use: 'count', min: 1 }`.不得以 `isp0int`／`ispint` 自讀整數鍵(收十六進位與 `Infinity`).
+- 盤點:`git grep -n "get(opt," -- src`;命中只許下表(資料引數另以格式檢查,或刻意不套).
+
+  | 站點 | 判準 |
+  |---|---|
+  | `fetchAisixiang`／`fetchGuancha` 之 `name`、`slug`、`keyword`、`id`、`aid`、`url` | 刻意不套(資料引數,非設定鍵;`slug`、`id`、`aid` 另驗格式,見 R-DWH-IN-02) |
+  | `fetchMoneydj` 之 `onPageDone` | 未套(回呼之判定不在本輪範圍) |
+
+- 狀態:已套.
+
+### R-DWH-IN-02 資料識別值與寫入目標:給了而無效即拒收
+
+- 規則:`stockCodes`(五個函數)一律經 `getStockCodes`(未給／空陣列＝全市場;否則須為非空字串之陣列);`fetchTwseStock` 之 `stockCode`、`fetchAisixiang` 之 `aid`／`id`／`slug`、`fetchGuancha` 之 `slug` 接入網址前驗格式;不符即拋固定訊息且不發出請求.遠端回傳之民國日期格式異常(年份非全數字之正整數,或月日非 4 碼數字;`' 12'`、`'12.0'`、`'1e3'` 亦屬異常)即拋錯,不產生 `NaN` 或錯誤年份之日期.
+- 盤點:`git grep -n "getStockCodes(" -- src`(5 個呼叫端+定義);`git grep -n "invalid stockCode:\|invalid opt\.\(aid\|id\|slug\)" -- src`(`fetchTwseStock` 1、`fetchAisixiang` 3、`fetchGuancha` 2).
+- 狀態:已套.
+
+### R-DWH-IN-03 錯誤訊息不帶輸入值
+
+- 規則:輸入無效之訊息用 `invalid <名稱>: must be <種類>`,不帶傳入值;查無資料等訊息不帶代號與日期;非 JSON 回應不帶回應內容.遠端回傳之狀態文字、欄名可帶(非本套件可判定之輸入值).
+- 盤點:`git grep -n 'throw new Error(`' -- src`;每一命中之 `${…}` 只能是遠端回傳值、常數或計數,不得為呼叫端引數.
+- 狀態:錯誤訊息已套.未套:`useShowLog` 之進度紀錄仍印請求網址與日期(含呼叫端覆寫之網址),未依跨套件規格之遮罩要求收斂.
+
+### R-DWH-IN-04 文字處理單一實作
+
+- 規則:HTML 實體解碼只經 `decodeEntities`(逐個解碼分號結尾之參照,網址之 `&reg=…` 不得被改寫);markdown frontmatter 之字串值一律經 `yamlEscape`.
+- 盤點:`git grep -n "htmlDecode" -- src` 只有 `src/decodeEntities.mjs`;`git grep -n "yamlEscape(" -- src` 應見 `fetchAisixiang` 之 `title`、`source` 與 `fetchGuancha` 之 `title`、`source`、`author`、`published` 各列.
+- 狀態:已套.
+
+### R-DWH-IN-05 重試政策
+
+- 規則:`fetchWithRetry` 之重試經 `wsemi` 之 `pmRetry`:共 `maxRetries+1` 次、線性退避 `min(baseDelayMs×n, maxDelayMs)`、只重試 5xx／429／`retryStatus`／網路層錯誤、以最後之錯誤 reject;修改此處前後以 `test/unit-fetchWithRetryPolicy.test.mjs` 對照.
 - 狀態:已套.

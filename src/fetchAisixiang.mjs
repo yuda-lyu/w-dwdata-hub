@@ -1,12 +1,11 @@
 import get from 'lodash-es/get.js'
 import isestr from 'wsemi/src/isestr.mjs'
-import ispint from 'wsemi/src/ispint.mjs'
-import isp0int from 'wsemi/src/isp0int.mjs'
-import cint from 'wsemi/src/cint.mjs'
 import delay from 'wsemi/src/delay.mjs'
 import genClockTZ from 'wsemi/src/genClockTZ.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import fetchWithRetry from './fetchWithRetry.mjs'
 import getOptFetch from './getOptFetch.mjs'
+import yamlEscape from './yamlEscape.mjs'
 import decodeEntities from './decodeEntities.mjs'
 import htmlToMarkdown from './htmlToMarkdown.mjs'
 import extractDivContent from './extractDivContent.mjs'
@@ -50,33 +49,20 @@ let DFLT = {
  */
 function getCfg(opt = {}) {
 
+    //rd, 非一般物件、讀取拋錯、非預期之值皆視為未給而取預設
+    let rd = getOptReader('w-dwdata-hub fetchAisixiang', opt)
+
     //baseUrl
-    let baseUrl = get(opt, 'baseUrl')
-    if (!isestr(baseUrl)) {
-        baseUrl = BASE_URL
-    }
-    baseUrl = baseUrl.replace(/\/+$/, '')
+    let baseUrl = rd('baseUrl', BASE_URL, isestr, 'a non-empty string', BASE_URL).replace(/\/+$/, '')
 
     //optFetch
     let optFetch = getOptFetch(opt, DFLT)
 
-    //pageDelayMs
-    let pageDelayMs = get(opt, 'pageDelayMs')
-    if (!isp0int(pageDelayMs)) {
-        pageDelayMs = PAGE_DELAY_MS
-    }
-    else {
-        pageDelayMs = cint(pageDelayMs)
-    }
+    //pageDelayMs, 0代表不延遲
+    let pageDelayMs = rd.int('pageDelayMs', PAGE_DELAY_MS, { use: 'timer' }, 'an integer from 0 to 2147483647')
 
-    //maxPages
-    let maxPages = get(opt, 'maxPages')
-    if (!ispint(maxPages)) {
-        maxPages = MAX_PAGES
-    }
-    else {
-        maxPages = Math.min(cint(maxPages), MAX_PAGES)
-    }
+    //maxPages, 上限為MAX_PAGES
+    let maxPages = Math.min(rd.int('maxPages', MAX_PAGES, { use: 'count', min: 1 }, 'a positive integer'), MAX_PAGES)
 
     return { baseUrl, useShowLog: optFetch.useShowLog, pageDelayMs, maxPages, optFetch }
 }
@@ -300,7 +286,7 @@ async function fetchAllSearchPages(buildUrl, parser, cfg) {
  * @param {String} [opt.baseUrl='https://www.aisixiang.com'] 輸入網站根網址字串，供測試或改指向鏡像時覆寫
  * @param {Integer} [opt.timeout=30000] 輸入單次請求逾時毫秒整數，預設30000
  * @param {Integer} [opt.maxRetries=5] 輸入最大重試次數整數，預設5
- * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，預設1000
+ * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，預設1000
  * @param {Integer} [opt.maxPages=50] 輸入翻頁上限正整數，上限為50，預設50
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
  * @returns {Promise} 回傳Promise，resolve回傳作者物件陣列，各物件為{slug,name}
@@ -380,7 +366,7 @@ function lookupAuthor(authors, name) {
  * @param {String} [opt.baseUrl='https://www.aisixiang.com'] 輸入網站根網址字串，供測試或改指向鏡像時覆寫
  * @param {Integer} [opt.timeout=30000] 輸入單次請求逾時毫秒整數，預設30000
  * @param {Integer} [opt.maxRetries=5] 輸入最大重試次數整數，預設5
- * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，預設1000
+ * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，預設1000
  * @param {Integer} [opt.maxPages=50] 輸入翻頁上限正整數，上限為50，預設50
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
  * @returns {Promise} 回傳Promise，resolve回傳主題物件陣列，各物件為{id,name,category}
@@ -469,11 +455,11 @@ function lookupTopic(topics, name) {
  *
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {String} [opt.name] 輸入作者中文名字串，與slug擇一必填
- * @param {String} [opt.slug] 輸入作者slug字串，與name擇一必填
+ * @param {String} [opt.slug] 輸入作者slug字串，與name擇一必填，須為文字、數字、_、-或.組成且不含..，不符者reject
  * @param {String} [opt.baseUrl='https://www.aisixiang.com'] 輸入網站根網址字串，供測試或改指向鏡像時覆寫
  * @param {Integer} [opt.timeout=30000] 輸入單次請求逾時毫秒整數，預設30000
  * @param {Integer} [opt.maxRetries=5] 輸入最大重試次數整數，預設5
- * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，預設1000
+ * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，預設1000
  * @param {Integer} [opt.maxPages=50] 輸入翻頁上限正整數，上限為50，預設50
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
  * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,query,resolved,fetched_at,count,items}，name與slug皆未給時reject回傳錯誤物件
@@ -506,6 +492,10 @@ async function fetchAuthorArticles(opt = {}) {
     let slug = get(opt, 'slug')
     if (!isestr(slug)) {
         slug = ''
+    }
+    //slug併入網址路徑, 給了而格式不符即拋錯, 須於任何請求之前
+    if (slug && !/^(?!.*\.\.)(?!\.$)[\p{L}\p{N}_.-]+$/u.test(slug)) {
+        throw new Error('invalid opt.slug: must be a slug of letters, digits, _, - or . without ..')
     }
     if (!name && !slug) {
         throw new Error('需要 name 或 slug')
@@ -583,7 +573,7 @@ async function fetchAuthorArticles(opt = {}) {
  * @param {String} [opt.baseUrl='https://www.aisixiang.com'] 輸入網站根網址字串，供測試或改指向鏡像時覆寫
  * @param {Integer} [opt.timeout=30000] 輸入單次請求逾時毫秒整數，預設30000
  * @param {Integer} [opt.maxRetries=5] 輸入最大重試次數整數，預設5
- * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，預設1000
+ * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，預設1000
  * @param {Integer} [opt.maxPages=50] 輸入翻頁上限正整數，上限為50，預設50
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
  * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,query,resolved,fetched_at,count,items}，keyword非有效字串時reject回傳錯誤物件
@@ -655,7 +645,7 @@ async function fetchKeywordArticles(keyword, opt = {}) {
  * @param {String} [opt.baseUrl='https://www.aisixiang.com'] 輸入網站根網址字串，供測試或改指向鏡像時覆寫
  * @param {Integer} [opt.timeout=30000] 輸入單次請求逾時毫秒整數，預設30000
  * @param {Integer} [opt.maxRetries=5] 輸入最大重試次數整數，預設5
- * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，預設1000
+ * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，預設1000
  * @param {Integer} [opt.maxPages=50] 輸入翻頁上限正整數，上限為50，預設50
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
  * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,query,resolved,fetched_at,count,items}，keyword非有效字串時reject回傳錯誤物件
@@ -725,11 +715,11 @@ async function fetchTitleArticles(keyword, opt = {}) {
  *
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {String} [opt.keyword] 輸入主題名稱字串，與id擇一必填
- * @param {String} [opt.id] 輸入主題id字串，與keyword擇一必填
+ * @param {String} [opt.id] 輸入主題id字串，與keyword擇一必填，須為數字字串，不符者reject
  * @param {String} [opt.baseUrl='https://www.aisixiang.com'] 輸入網站根網址字串，供測試或改指向鏡像時覆寫
  * @param {Integer} [opt.timeout=30000] 輸入單次請求逾時毫秒整數，預設30000
  * @param {Integer} [opt.maxRetries=5] 輸入最大重試次數整數，預設5
- * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，預設1000
+ * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，預設1000
  * @param {Integer} [opt.maxPages=50] 輸入翻頁上限正整數，上限為50，預設50
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
  * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,query,resolved,fetched_at,count,items}，keyword與id皆未給時reject回傳錯誤物件
@@ -762,6 +752,10 @@ async function fetchTopicArticles(opt = {}) {
     let id = get(opt, 'id')
     if (!isestr(id)) {
         id = ''
+    }
+    //id併入網址路徑, 給了而非數字字串即拋錯, 須於任何請求之前
+    if (id && !/^\d+$/.test(id)) {
+        throw new Error('invalid opt.id: must be a string of digits')
     }
     if (!keyword && !id) {
         throw new Error('需要 keyword 或 id')
@@ -841,12 +835,12 @@ async function fetchTopicArticles(opt = {}) {
  * 標題會去除站名後綴, 例如「葛兆光：禅宗与中国文化_爱思想」轉為「葛兆光：禅宗与中国文化」
  *
  * @param {Object} [opt={}] 輸入設定物件，預設{}
- * @param {String} [opt.aid] 輸入文章aid字串，與url擇一必填
+ * @param {String} [opt.aid] 輸入文章aid字串，與url擇一必填，須為數字字串，不符者reject
  * @param {String} [opt.url] 輸入文章網址字串，與aid擇一必填
  * @param {String} [opt.baseUrl='https://www.aisixiang.com'] 輸入網站根網址字串，供測試或改指向鏡像時覆寫
  * @param {Integer} [opt.timeout=30000] 輸入單次請求逾時毫秒整數，預設30000
  * @param {Integer} [opt.maxRetries=5] 輸入最大重試次數整數，預設5
- * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，預設1000
+ * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，預設1000
  * @param {Integer} [opt.maxPages=50] 輸入翻頁上限正整數，上限為50，預設50
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
  * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,url,title,chars,markdown}，aid與url皆未給或解析失敗時reject回傳錯誤物件
@@ -876,6 +870,10 @@ async function fetchArticle(opt = {}) {
     if (!isestr(aid)) {
         aid = ''
     }
+    //aid併入網址路徑, 給了而非數字字串即拋錯, 須於任何請求之前
+    if (aid && !/^\d+$/.test(aid)) {
+        throw new Error('invalid opt.aid: must be a string of digits')
+    }
     let url = get(opt, 'url')
     if (!isestr(url)) {
         url = ''
@@ -901,8 +899,8 @@ async function fetchArticle(opt = {}) {
 
     let markdown =
 `---
-title: "${title}"
-source: "${targetUrl}"
+title: "${yamlEscape(title)}"
+source: "${yamlEscape(targetUrl)}"
 author:
 published:
 created: ${today}

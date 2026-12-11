@@ -1,6 +1,9 @@
 import get from 'lodash-es/get.js'
 import isestr from 'wsemi/src/isestr.mjs'
 import isearr from 'wsemi/src/isearr.mjs'
+import iseint from 'wsemi/src/iseint.mjs'
+import cint from 'wsemi/src/cint.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import fetchWithRetry from './fetchWithRetry.mjs'
 import getOptFetch from './getOptFetch.mjs'
 import isYmd from './isYmd.mjs'
@@ -24,15 +27,19 @@ let DFLT = {
 /**
  * 民國日期YYYMMDD轉西元日期YYYYMMDD
  *
- * @param {String} rocDate 輸入民國日期字串，年份位數不限
- * @returns {String} 回傳西元日期YYYYMMDD字串
+ * @param {String} rocDate 輸入民國日期字串，年份位數不限(須全為數字且大於0)，其後4碼為月日數字
+ * @returns {String} 回傳西元日期YYYYMMDD字串，格式不符時拋錯
  */
 function rocToWestern(rocDate) {
 
-    let rocYear = parseInt(rocDate.substring(0, rocDate.length - 4), 10)
-    let mmdd = rocDate.substring(rocDate.length - 4)
+    //check, 遠端資料格式異常即拋錯, 不產生'NaN'開頭之日期
+    let rocYear = typeof rocDate === 'string' ? rocDate.slice(0, -4) : ''
+    let mmdd = typeof rocDate === 'string' ? rocDate.slice(-4) : ''
+    if (!/^\d+$/.test(rocYear) || !iseint(rocYear, { min: 1 }) || !/^\d{4}$/.test(mmdd)) {
+        throw new Error('API 回傳之民國日期格式異常')
+    }
 
-    return `${rocYear + 1911}${mmdd}`
+    return `${cint(rocYear) + 1911}${mmdd}`
 }
 
 
@@ -72,7 +79,7 @@ function isNonHolidayEntry(entry) {
  * @param {Integer} [opt.baseDelayMs=5000] 輸入重試之線性退避基礎毫秒整數，預設5000
  * @param {Integer} [opt.maxDelayMs=30000] 輸入重試之線性退避上限毫秒整數，預設30000
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示重試訊息布林值，預設true
- * @returns {Promise} 回傳Promise，resolve回傳結果物件{dataYear,totalHolidays,holidays}，有給checkDate時另含{checkDate,isHoliday,holidayName}，API回傳非JSON或空陣列時reject回傳錯誤物件
+ * @returns {Promise} 回傳Promise，resolve回傳結果物件{dataYear,totalHolidays,holidays}，有給checkDate時另含{checkDate,isHoliday,holidayName}，API回傳非JSON、空陣列或民國日期格式異常時reject回傳錯誤物件
  * @example
  *
  * import fetchTwDataHoliday from './src/fetchTwDataHoliday.mjs'
@@ -93,10 +100,7 @@ function isNonHolidayEntry(entry) {
 async function fetchTwDataHoliday(checkDate, opt = {}) {
 
     //url
-    let url = get(opt, 'url')
-    if (!isestr(url)) {
-        url = API_URL
-    }
+    let url = getOptReader('w-dwdata-hub fetchTwDataHoliday', opt)('url', API_URL, isestr, 'a non-empty string', API_URL)
 
     //optFetch
     let optFetch = getOptFetch(opt, DFLT)

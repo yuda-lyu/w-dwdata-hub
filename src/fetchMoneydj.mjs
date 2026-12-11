@@ -2,9 +2,8 @@ import * as cheerio from 'cheerio'
 import get from 'lodash-es/get.js'
 import isfun from 'wsemi/src/isfun.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
-import ispint from 'wsemi/src/ispint.mjs'
-import cint from 'wsemi/src/cint.mjs'
 import delay from 'wsemi/src/delay.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import fetchWithRetry from './fetchWithRetry.mjs'
 import getOptFetch from './getOptFetch.mjs'
 
@@ -51,7 +50,7 @@ let REG_TIME = /^(\d{2}\/\d{2}\s+\d{2}:\d{2}|\d{2}:\d{2}|昨\s*\d{2}:\d{2})$/
  * @param {Integer} [opt.maxRetries=10] 輸入每頁最大重試次數整數，含初始共執行maxRetries+1次，預設10
  * @param {Integer} [opt.baseDelayMs=5000] 輸入重試基礎延遲毫秒整數，預設5000
  * @param {Integer} [opt.maxDelayMs=30000] 輸入重試最大延遲毫秒整數，預設30000
- * @param {Integer} [opt.pageDelayMs] 輸入頁間延遲毫秒整數，未給時採隨機1000至3000毫秒
+ * @param {Integer} [opt.pageDelayMs] 輸入頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，未給或無效時採隨機1000至3000毫秒
  * @param {Function} [opt.onPageDone] 輸入每頁完成時之回呼函數，傳入(pageIndex,itemCount,totalPages)
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
  * @returns {Promise} 回傳Promise，resolve回傳新聞物件陣列，各物件為{time,title,link}，抓取到0筆時reject回傳錯誤物件
@@ -74,20 +73,14 @@ let REG_TIME = /^(\d{2}\/\d{2}\s+\d{2}:\d{2}|\d{2}:\d{2}|昨\s*\d{2}:\d{2})$/
  */
 async function fetchMoneydj(opt = {}) {
 
+    //rd, 非一般物件、讀取拋錯、非預期之值皆視為未給而取預設
+    let rd = getOptReader('w-dwdata-hub fetchMoneydj', opt)
+
     //baseUrl
-    let baseUrl = get(opt, 'baseUrl')
-    if (!isestr(baseUrl)) {
-        baseUrl = BASE_URL
-    }
+    let baseUrl = rd('baseUrl', BASE_URL, isestr, 'a non-empty string', BASE_URL)
 
     //totalPages
-    let totalPages = get(opt, 'totalPages')
-    if (!ispint(totalPages)) {
-        totalPages = DEFAULT_TOTAL_PAGES
-    }
-    else {
-        totalPages = cint(totalPages)
-    }
+    let totalPages = rd.int('totalPages', DEFAULT_TOTAL_PAGES, { use: 'count', min: 1 }, 'an integer from 1 to 4294967295')
 
     //onPageDone
     let onPageDone = get(opt, 'onPageDone')
@@ -99,14 +92,8 @@ async function fetchMoneydj(opt = {}) {
     let optFetch = getOptFetch(opt, DFLT)
     let useShowLog = optFetch.useShowLog
 
-    //pageDelayMs, 頁間隨機延遲毫秒
-    let pageDelayMs = get(opt, 'pageDelayMs')
-    if (!ispint(pageDelayMs) && pageDelayMs !== 0) {
-        pageDelayMs = null
-    }
-    else {
-        pageDelayMs = cint(pageDelayMs)
-    }
+    //pageDelayMs, 固定頁間延遲毫秒, 0代表不延遲, 未給或無效時採隨機延遲
+    let pageDelayMs = rd.int('pageDelayMs', null, { use: 'timer' }, 'an integer from 0 to 2147483647')
 
     //domain, 由列表頁網址推得, 供補齊相對路徑連結
     let domain = new URL(baseUrl).origin

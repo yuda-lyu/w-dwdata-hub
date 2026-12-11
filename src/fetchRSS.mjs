@@ -4,6 +4,7 @@ import get from 'lodash-es/get.js'
 import isbol from 'wsemi/src/isbol.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import isearr from 'wsemi/src/isearr.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import fetchWithRetry from './fetchWithRetry.mjs'
 import getOptFetch from './getOptFetch.mjs'
 import toDatetimeUTC8 from './toDatetimeUTC8.mjs'
@@ -130,17 +131,14 @@ async function fetchRSS(rssUrl, opt = {}) {
         throw new Error('rssUrl 須為有效的 http/https RSS 網址')
     }
 
+    //rd, 非一般物件、讀取拋錯、非預期之值皆視為未給而取預設
+    let rd = getOptReader('w-dwdata-hub fetchRSS', opt)
+
     //method
-    let method = get(opt, 'method')
-    if (method !== 'curl' && method !== 'auto') {
-        method = 'fetch' //預設維持原行為
-    }
+    let method = rd('method', 'fetch', (v) => v === 'curl' || v === 'auto' || v === 'fetch', 'one of fetch, curl or auto', 'fetch')
 
     //withContent
-    let withContent = get(opt, 'withContent')
-    if (!isbol(withContent)) {
-        withContent = false
-    }
+    let withContent = rd('withContent', false, isbol, 'a boolean', 'false')
 
     //xml
     let xml = await getXml(rssUrl, method, getOptFetch(opt, DFLT))

@@ -1,8 +1,10 @@
 import get from 'lodash-es/get.js'
 import isestr from 'wsemi/src/isestr.mjs'
 import isearr from 'wsemi/src/isearr.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import fetchWithRetry from './fetchWithRetry.mjs'
 import getOptFetch from './getOptFetch.mjs'
+import getStockCodes from './getStockCodes.mjs'
 import isYmd from './isYmd.mjs'
 import toRocDate from './toRocDate.mjs'
 
@@ -33,7 +35,7 @@ let MIN_COLUMNS = 8
  * 選表優先以標題含「行情」比對, 避免未來新增其他資料表時誤抓, 並驗證欄數以避免API改版後靜默讀錯欄
  *
  * @param {String} dateStr 輸入日期YYYYMMDD字串
- * @param {Array} [stockCodes] 輸入股票代號字串陣列，例如['6499','6610']，省略或空陣列表示全市場
+ * @param {Array} [stockCodes] 輸入股票代號字串陣列，例如['6499','6610']，省略(undefined、null)或空陣列表示全市場；給了而非各元素皆為非空字串之陣列者reject訊息'invalid stockCodes: must be an array of non-empty strings'
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {String} [opt.baseUrl='https://www.tpex.org.tw'] 輸入櫃買中心根網址字串，供測試或改指向鏡像時覆寫
  * @param {Integer} [opt.timeout=15000] 輸入單次請求逾時毫秒整數，預設15000
@@ -63,22 +65,19 @@ async function fetchTpexStock(dateStr, stockCodes, opt = {}) {
 
     //check, 函數入口驗日期, 令程式化呼叫不繞過CLI之檢核
     if (!isYmd(dateStr)) {
-        throw new Error(`dateStr 須為合法之 YYYYMMDD 字串，得到: ${dateStr}`)
+        throw new Error('invalid dateStr: must be a date string YYYYMMDD')
     }
 
+    //targetCodes, 給了而無效即拋錯, 須於任何請求之前
+    let targetCodes = getStockCodes(stockCodes)
+
     //baseUrl
-    let baseUrl = get(opt, 'baseUrl')
-    if (!isestr(baseUrl)) {
-        baseUrl = BASE_URL
-    }
-    baseUrl = baseUrl.replace(/\/+$/, '')
+    let rd = getOptReader('w-dwdata-hub fetchTpexStock', opt)
+    let baseUrl = rd('baseUrl', BASE_URL, isestr, 'a non-empty string', BASE_URL).replace(/\/+$/, '')
 
     //optFetch
     let optFetch = getOptFetch(opt, DFLT)
     let useShowLog = optFetch.useShowLog
-
-    //targetCodes
-    let targetCodes = isearr(stockCodes) ? stockCodes : []
 
     //url
     let rocDate = toRocDate(dateStr)
@@ -116,7 +115,7 @@ async function fetchTpexStock(dateStr, stockCodes, opt = {}) {
         resultData = resultData.filter((row) => targetCodes.includes(row[0]))
         if (resultData.length === 0) {
             //整體有資料但過濾後為空 → 個股不在上櫃市場, 與整體無資料之錯誤訊息明確區分
-            throw new Error(`指定個股 ${targetCodes.join(',')} 在 ${dateStr} 之上櫃資料中查無資料（可能為上市股、代碼有誤、或當日無交易）`)
+            throw new Error('指定個股在該日之上櫃資料中查無資料（可能為上市股、代碼有誤、或當日無交易）')
         }
     }
 
