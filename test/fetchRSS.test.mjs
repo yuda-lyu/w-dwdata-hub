@@ -1,4 +1,5 @@
 import assert from 'assert'
+import http from 'http'
 import fetchRSS from '../src/fetchRSS.mjs'
 import serverForTest from './tools/serverForTest.mjs'
 
@@ -148,6 +149,61 @@ describe('fetchRSS', function() {
         let r = await fetchRSS(svr.url('/rss/feed-tiny.xml'), { method: 'auto', maxRetries: 0, useShowLog: false })
         let rr = []
         assert.strict.deepEqual(r, rr)
+    })
+
+    it('公開網址轉址至內網者: curl與auto皆以internal-address拒絕, auto不退回fetch', async function() {
+        //以本機代理模擬公開網域回302(不連外); 內網目標之伺服器與全域fetch皆須為0次
+        let hits = []
+        let inner = http.createServer((req, res) => {
+            hits.push('inner')
+            res.end('<rss></rss>')
+        })
+        await new Promise((resolve) => inner.listen(0, '127.0.0.1', resolve))
+        let proxy = http.createServer((req, res) => {
+            hits.push(`proxy ${req.url}`)
+            res.writeHead(302, { location: `http://127.0.0.1:${inner.address().port}/feed.xml` })
+            res.end()
+        })
+        await new Promise((resolve) => proxy.listen(0, '127.0.0.1', resolve))
+        let names = ['http_proxy', 'HTTP_PROXY', 'https_proxy', 'HTTPS_PROXY', 'all_proxy', 'ALL_PROXY', 'no_proxy', 'NO_PROXY']
+        let env0 = names.map((k) => [k, process.env[k]])
+        let fetch0 = globalThis.fetch
+        let r = []
+        try {
+            for (let k of names) {
+                delete process.env[k]
+            }
+            process.env.http_proxy = `http://127.0.0.1:${proxy.address().port}`
+            process.env.no_proxy = '127.0.0.1'
+            globalThis.fetch = async () => {
+                hits.push('fetch')
+                return new Response('<rss version="2.0"><channel><title>t</title></channel></rss>')
+            }
+            for (let method of ['curl', 'auto']) {
+                await fetchRSS('http://feed.example.com/rss', { method, maxRetries: 0, useShowLog: false })
+                    .then(() => {
+                        r.push('resolved')
+                    })
+                    .catch((err) => {
+                        r.push(err.reason)
+                    })
+            }
+        }
+        finally {
+            globalThis.fetch = fetch0
+            for (let [k, v] of env0) {
+                if (v === undefined) {
+                    delete process.env[k]
+                }
+                else {
+                    process.env[k] = v
+                }
+            }
+            inner.close()
+            proxy.close()
+        }
+        assert.strict.deepEqual(r, ['internal-address', 'internal-address'])
+        assert.strict.deepEqual(hits, ['proxy http://feed.example.com/rss', 'proxy http://feed.example.com/rss'])
     })
 
     it('method非法值一律退回預設fetch行為', async function() {

@@ -146,8 +146,7 @@ async function fetchHtml(url, cfg) {
     }
 
     //注意：觀察者網對「不存在的slug／已下架文章」會302跳首頁(curl -L跟隨後httpCode仍為200)
-    //fetchWebByCurl不回傳effective URL無法靠URL比對, list頁與首頁之<title>又同為「观察者网」故title也無法區分
-    //改以結構特徵偵測(見isHomepageHtml), 由各caller視情境處理
+    //list頁與首頁之<title>同為「观察者网」故title無法區分, 以結構特徵偵測(見isHomepageHtml), 由各caller視情境處理
     return r.html
 }
 

@@ -199,10 +199,10 @@ await test()
 
 | key | type | default | description |
 | --- | --- | --- | --- |
-| `method` | String | `'fetch'` | 抓取方式，可為`'fetch'`（node內建fetch）、`'curl'`（系統curl，可通過以TLS指紋擋非瀏覽器用戶端之站台）、`'auto'`（curl優先，失敗退回fetch） |
+| `method` | String | `'fetch'` | 抓取方式，可為`'fetch'`（node內建fetch）、`'curl'`（系統curl，可通過以TLS指紋擋非瀏覽器用戶端之站台）、`'auto'`（curl優先，失敗退回fetch；公開網址轉址至內網而被擋下者不退回） |
 | `withContent` | Boolean | `false` | `true`時各項目附加`content`欄，依`content:encoded`→`content`→`summary`→`description`優先序取feed內嵌全文，並去除HTML標籤與實體、保留段落換行 |
 
-curl模式之重試退避由`w-fetch-web`內建（3至15秒線性），`baseDelayMs`／`maxDelayMs`／404重試於curl模式不生效；極短之feed（小於100字元）會被curl模式判為`empty-response`。
+curl模式之重試退避由`w-fetch-web`內建（3至15秒線性），`baseDelayMs`／`maxDelayMs`／404重試於curl模式不生效；極短之feed（小於100字元）會被curl模式判為`empty-response`；公開網址轉址至內網或保留位址者不取回，以`reason`為`internal-address`之錯誤reject（給定之網址本身在內網者不設限）。
 
 #### Time fields:
 `fetchRSS`、`fetchHackerNews`、`fetchAiNewsAggregator`、`fetchCnyes`之`time`欄一律為UTC+8之`'YYYY-MM-DD HH:mm:ss'`字串，不隨執行環境之時區改變：
@@ -275,7 +275,10 @@ server.close()
 
 ## Breaking changes
 
-晚於1.0.95之行為改變:
+晚於1.0.96之行為改變:
+- `fetchRSS`之`method`為`'curl'`或`'auto'`時,公開網址轉址至內網或保留位址者改為`reject`(`reason`為`internal-address`;原照常取回),`'auto'`不因此退回fetch。確需該位址者直接以其為`rssUrl`。
+
+1.0.96之行為改變:
 - `fetchGuancha`之`fetchArticle`:頁面有正文而找不到標題時,回傳`status: 'error'`、`error: 'title-not-found'`(原回傳成功而`title`為空字串)。
 - `fetchAisixiang`與`fetchGuancha`之`safeFilename`:去尾端之點與空格、控制字元換為底線、Windows保留裝置名前加底線(`'CON'`得`'_CON'`);無可用名稱(空字串、`null`、`'..'`等)得`'unknown'`(原得空字串或原樣)。
 

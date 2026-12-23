@@ -150,5 +150,7 @@
 
 ### R-DWH-IN-05 重試政策
 
+- `fetchRSS` 之 `method: 'auto'` 只為「系統無 curl」與「該站擋 curl」而退回內建 fetch;curl 以 `reason: 'internal-address'` 擋下者(公開網址轉址至內網)原樣拋出,不得退回——內建 fetch 自行跟隨轉址,退回即繞過該項檢查.測試 `fetchRSS.test.mjs`(以本機代理回轉址).
+
 - 規則:`fetchWithRetry` 之重試經 `wsemi` 之 `pmRetry`:共 `maxRetries+1` 次、線性退避 `min(baseDelayMs×n, maxDelayMs)`、只重試 5xx／429／`retryStatus`／網路層錯誤、以最後之錯誤 reject;修改此處前後以 `test/unit-fetchWithRetryPolicy.test.mjs` 對照.
 - 狀態:已套.

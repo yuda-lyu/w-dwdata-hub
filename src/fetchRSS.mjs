@@ -71,6 +71,11 @@ async function getXml(rssUrl, method, cfg) {
             return await getXmlByCurl(rssUrl, cfg)
         }
         catch (err) {
+            //公開網址轉址至內網而被擋下者不退回: fetch會自行跟隨轉址而取回內網之內容
+            if (err.reason === 'internal-address') {
+                throw err
+            }
+
             //curl不可用(系統無curl)或該站擋curl時退回fetch
             return await fetchWithRetry(rssUrl, cfg)
         }
@@ -89,6 +94,7 @@ async function getXml(rssUrl, method, cfg) {
  *
  * 部分站台(如以TLS指紋阻擋非瀏覽器用戶端者)對node內建fetch回403、對curl回200,
  * 此時可指定opt.method為'curl'改走系統curl, 或'auto'先curl失敗再退回fetch;
+ * curl模式下公開網址轉址至內網或保留位址者不取回, reject之錯誤物件其reason為'internal-address', 'auto'遇此亦不退回fetch(給定之網址本身在內網者不設限; 規則見w-fetch-web);
  * curl模式需系統PATH內有curl, 且重試退避由w-fetch-web內建(3至15秒線性),
  * opt之baseDelayMs、maxDelayMs與retryStatus於curl模式不生效, 極短之feed(小於100字元)會被curl模式判為empty-response
  *
