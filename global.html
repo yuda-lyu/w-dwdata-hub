@@ -367,7 +367,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line883">line 883</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line882">line 882</a>
     </li></ul></dd>
     
 
@@ -1015,7 +1015,7 @@ console.log(decodeEntities('a&amp;amp;b&amp;#65;&amp;#x42;&amp;unknown;&amp;amp;
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line178">line 178</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line177">line 177</a>
     </li></ul></dd>
     
 
@@ -1374,7 +1374,7 @@ console.log(extractDivContent('&lt;div class="other">a&lt;/div>', 'ct'))
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line193">line 193</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line192">line 192</a>
     </li></ul></dd>
     
 
@@ -2176,7 +2176,7 @@ await test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line277">line 277</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line276">line 276</a>
     </li></ul></dd>
     
 
@@ -3110,7 +3110,7 @@ await test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line787">line 787</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line786">line 786</a>
     </li></ul></dd>
     
 
@@ -4116,7 +4116,7 @@ await test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line466">line 466</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line465">line 465</a>
     </li></ul></dd>
     
 
@@ -5084,7 +5084,7 @@ await test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line373">line 373</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line372">line 372</a>
     </li></ul></dd>
     
 
@@ -7695,7 +7695,7 @@ await test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line576">line 576</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line575">line 575</a>
     </li></ul></dd>
     
 
@@ -9262,6 +9262,7 @@ await test()
 因YouTube等站台之RSS會回傳暫時性404, 故404亦納入重試範圍(僅fetch模式)。</p>
 <p>部分站台(如以TLS指紋阻擋非瀏覽器用戶端者)對node內建fetch回403、對curl回200,
 此時可指定opt.method為'curl'改走系統curl, 或'auto'先curl失敗再退回fetch;
+curl模式下公開網址轉址至內網或保留位址者不取回, reject之錯誤物件其reason為'internal-address', 'auto'遇此亦不退回fetch(給定之網址本身在內網者不設限; 規則見w-fetch-web);
 curl模式需系統PATH內有curl, 且重試退避由w-fetch-web內建(3至15秒線性),
 opt之baseDelayMs、maxDelayMs與retryStatus於curl模式不生效, 極短之feed(小於100字元)會被curl模式判為empty-response</p></li></ul></dd>
     
@@ -9269,7 +9270,7 @@ opt之baseDelayMs、maxDelayMs與retryStatus於curl模式不生效, 極短之fee
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchRSS.mjs.html">fetchRSS.mjs</a>, <a href="fetchRSS.mjs.html#line127">line 127</a>
+        <a href="fetchRSS.mjs.html">fetchRSS.mjs</a>, <a href="fetchRSS.mjs.html#line133">line 133</a>
     </li></ul></dd>
     
 
@@ -11537,7 +11538,7 @@ await test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line624">line 624</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line623">line 623</a>
     </li></ul></dd>
     
 
@@ -12313,7 +12314,7 @@ await test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line678">line 678</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line677">line 677</a>
     </li></ul></dd>
     
 
@@ -19382,7 +19383,7 @@ console.log(htmlToMarkdown('&lt;p>&lt;img src="a.png" />&lt;/p>', { image: true 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line164">line 164</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line163">line 163</a>
     </li></ul></dd>
     
 
@@ -20409,7 +20410,7 @@ console.log(lookupAuthor([{ slug: 'gezhaoguang', name: '葛兆光' }], '葛兆�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line399">line 399</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line398">line 398</a>
     </li></ul></dd>
     
 
@@ -20796,7 +20797,7 @@ console.log(lookupTopic([{ id: '301', name: '大数据' }], '大数据'))
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line424">line 424</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line423">line 423</a>
     </li></ul></dd>
     
 
@@ -21148,7 +21149,7 @@ console.log(lookupTopic('财经'))
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line205">line 205</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line204">line 204</a>
     </li></ul></dd>
     
 
@@ -21794,7 +21795,7 @@ console.log(parseIntComma('1,234,567'), parseIntComma('-'), parseIntComma(''), p
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line241">line 241</a>
+        <a href="fetchGuancha.mjs.html">fetchGuancha.mjs</a>, <a href="fetchGuancha.mjs.html#line240">line 240</a>
     </li></ul></dd>
     
 
@@ -23674,7 +23675,7 @@ console.log(toRocDate('20260807'), toRocDate('19110101'))
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Thu Dec 24 2026 03:34:27 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Thu Dec 24 2026 06:30:42 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
