@@ -22,7 +22,6 @@
 - `docs/dist/` 為上一版建置,於發布時由發布列自動重產,非待辦.
 - 未做(帳本 R-DWH-IN-03):`useShowLog` 之進度紀錄仍印請求網址、日期與股票代號清單(代號只驗非空字串),未依跨套件規格之遮罩要求收斂;`fetchGuancha`、`fetchAisixiang` 回傳結果之 `message` 欄仍帶呼叫端之名稱／主題或遠端頁面標題.
 - 未做(帳本 R-DWH-IN-01):`fetchMoneydj` 之 `onPageDone` 判定.
-- README 範例以 `showLog: false` 傳入,而程式讀的鍵是 `useShowLog`(範例之設定無作用);尚未改正.
 - 已知限制(詳帳本 R-DWH-DT-03):白名單外而未帶時區之罕見寫法仍依主機時區;`fetchAiNewsAggregator` 之外部時間格式未連外核實(若送無時區之 UTC 字串,`time` 少 8 小時);`fetchRSS` 之無時區 `pubDate` 由 `rss-parser` 依主機時區解讀;年份 0000～0099 之時間字串經 `toDatetimeUTC8` 對映為 19xx(原行為).
 - 現有測試檔名未依 `unit-`／`api-`／`e2e-` 前綴分層(新增者 `unit-fetchMopsLaunch.test.mjs`、`unit-fetchMopsOptIn.test.mjs` 依前綴);既有檔不重新命名.
 - 啟動重試上限(2 次)為本套件主責之決定,使用端若要求維持原 `maxRetries` 次數須另行裁示(見 R-DWH-PW-02).

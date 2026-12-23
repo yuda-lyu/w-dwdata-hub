@@ -63,6 +63,8 @@
 | `opt` 讀取(`getOptFetch`、各 `fetch*` 之 `getOptReader`、`htmlToMarkdown`) | `test/unit-optReading.test.mjs`(輔助 `test/tools/offlineFetch.mjs`、`spyTimers.mjs`) |
 | 輸入拒絕與錯誤訊息(`getStockCodes`、`stockCode`、`aid`／`id`／`slug`、民國日期、固定訊息) | `test/unit-inputGuards.test.mjs` |
 | `decodeEntities`、`parseIntComma`、`parseNum`、`yamlEscape` | `test/unit-textHandling.test.mjs`、`test/decodeEntities.test.mjs` |
+| `buildTagRe`、`extractTitle`、`fetchAisixiang` 與 `fetchGuancha` 之標籤比對 | `test/unit-tagAttrs.test.mjs` |
+| `safeFilename` | `test/safeFilename.test.mjs` |
 | `fetchWithRetry` 重試政策(`wsemi` `pmRetry`) | `test/unit-fetchWithRetryPolicy.test.mjs`、`test/fetchWithRetry.test.mjs` |
 
 全套:`npm test`(`mocha --parallel "test/*.test.mjs" --timeout 180000`),預設不啟動任何瀏覽器(2 個真 Chrome 案例 pending);設 `W_TEST_INSTALLED_CHROME=1` 時啟動真 Chrome 2 次.
@@ -142,8 +144,8 @@
 
 ### R-DWH-IN-04 文字處理單一實作
 
-- 規則:HTML 實體解碼只經 `decodeEntities`(逐個解碼分號結尾之參照,網址之 `&reg=…` 不得被改寫);markdown frontmatter 之字串值一律經 `yamlEscape`.
-- 盤點:`git grep -n "htmlDecode" -- src` 只有 `src/decodeEntities.mjs`;`git grep -n "yamlEscape(" -- src` 應見 `fetchAisixiang` 之 `title`、`source` 與 `fetchGuancha` 之 `title`、`source`、`author`、`published` 各列.
+- 規則:HTML 實體解碼只經 `decodeEntities`(逐個解碼分號結尾之參照,網址之 `&reg=…` 不得被改寫);markdown frontmatter 之字串值一律經 `yamlEscape`;比對 HTML 標籤一律經 `buildTagRe`(標籤名後可有空白與屬性,不誤中名稱相近之標籤),標題抽取只有 `extractTitle` 一份;產生檔名只經 `safeFilename`(wsemi `sanitizeFileName`).
+- 盤點:`git grep -n "htmlDecode" -- src` 只有 `src/decodeEntities.mjs`;`git grep -n "yamlEscape(" -- src` 應見 `fetchAisixiang` 之 `title`、`source` 與 `fetchGuancha` 之 `title`、`source`、`author`、`published` 各列;Grep `<(title|h[1-6]|dt)>` 於 `src/` 只有註解.
 - 狀態:已套.
 
 ### R-DWH-IN-05 重試政策

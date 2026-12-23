@@ -6,9 +6,10 @@ import getOptReader from 'wsemi/src/getOptReader.mjs'
 import fetchWithRetry from './fetchWithRetry.mjs'
 import getOptFetch from './getOptFetch.mjs'
 import yamlEscape from './yamlEscape.mjs'
-import decodeEntities from './decodeEntities.mjs'
 import htmlToMarkdown from './htmlToMarkdown.mjs'
 import extractDivContent from './extractDivContent.mjs'
+import extractTitle from './extractTitle.mjs'
+import buildTagRe from './buildTagRe.mjs'
 import safeFilename from './safeFilename.mjs'
 
 
@@ -69,18 +70,6 @@ function getCfg(opt = {}) {
 
 
 /**
- * 由HTML抽出title標籤內容
- *
- * @param {String} html 輸入HTML字串
- * @returns {String|null} 回傳標題字串，無title標籤時回傳null
- */
-function extractTitle(html) {
-    let m = html.match(/<title>([\s\S]*?)<\/title>/i)
-    return m ? decodeEntities(m[1].trim()) : null
-}
-
-
-/**
  * 解析作者專欄頁之文章清單
  *
  * 專欄頁以h3標記分類(论文、时评、随笔等), 分類區塊內為/data/<aid>.html之文章連結
@@ -94,7 +83,7 @@ function parseAuthorColumnPage(html, baseUrl) {
     let cats = ['论文', '时评', '随笔', '著作', '演讲', '读书', '访谈', '未分类']
     let positions = []
     for (let cat of cats) {
-        let re = new RegExp(`<h3>${cat}<\\/h3>`, 'g')
+        let re = buildTagRe('h3', `\\s*${cat}\\s*`, 'g')
         let m
         while ((m = re.exec(html)) !== null) {
             positions.push({ cat, pos: m.index })
@@ -394,9 +383,9 @@ async function fetchTopicsList(opt = {}) {
     let html = await fetchWithRetry(`${cfg.baseUrl}/zhuanti/`, cfg.optFetch)
 
     let cats = [
-        { name: '学科', start: html.indexOf('<h3>学科关键词</h3>') },
-        { name: '事件', start: html.indexOf('<h3>事件关键词</h3>') },
-        { name: '人物', start: html.indexOf('<h3>人物关键词</h3>') },
+        { name: '学科', start: html.search(buildTagRe('h3', '\\s*学科关键词\\s*')) },
+        { name: '事件', start: html.search(buildTagRe('h3', '\\s*事件关键词\\s*')) },
+        { name: '人物', start: html.search(buildTagRe('h3', '\\s*人物关键词\\s*')) },
     ].filter((c) => c.start >= 0).sort((a, b) => a.start - b.start)
     cats.push({ name: null, start: html.length })
 

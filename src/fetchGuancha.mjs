@@ -9,6 +9,8 @@ import decodeEntities from './decodeEntities.mjs'
 import yamlEscape from './yamlEscape.mjs'
 import htmlToMarkdown from './htmlToMarkdown.mjs'
 import extractDivContent from './extractDivContent.mjs'
+import extractTitle from './extractTitle.mjs'
+import buildTagRe from './buildTagRe.mjs'
 import safeFilename from './safeFilename.mjs'
 
 
@@ -160,20 +162,8 @@ async function fetchHtml(url, cfg) {
  * @returns {Boolean} 回傳是否為首頁之布林值
  */
 function isHomepageHtml(html) {
-    let m = html.match(/<dt>[A-Z]<\/dt>/g)
+    let m = html.match(buildTagRe('dt', '\\s*[A-Z]\\s*', 'g'))
     return !!m && m.length >= HOMEPAGE_DT_THRESHOLD
-}
-
-
-/**
- * 由HTML抽出title標籤內容
- *
- * @param {String} html 輸入HTML字串
- * @returns {String|null} 回傳標題字串，無title標籤時回傳null
- */
-function extractHtmlTitle(html) {
-    let m = html.match(/<title>([\s\S]*?)<\/title>/i)
-    return m ? decodeEntities(m[1].trim()) : null
 }
 
 
@@ -218,7 +208,8 @@ function parseAuthorIndex(html) {
     let items = []
     let seen = new Set()
 
-    let dlBlocks = [...flat.matchAll(/<dt>([A-Z])<\/dt>\s*<dd[^>]*>([\s\S]*?)<\/dd>/g)]
+    let reDt = buildTagRe('dt', '\\s*([A-Z])\\s*').source
+    let dlBlocks = [...flat.matchAll(new RegExp(`${reDt}\\s*<dd[^>]*>([\\s\\S]*?)<\\/dd>`, 'g'))]
     for (let [, letter, body] of dlBlocks) {
         let linkRe = /<a[^>]+href="(?:\.\.\/|\/)?([A-Za-z][a-zA-Z0-9_-]+)\/list_1\.shtml"[^>]*>([^<]+)<\/a>/g
         let m
@@ -766,7 +757,7 @@ async function fetchTopicArticles(opt = {}) {
  * 抓取觀察者網單篇文章並轉為Markdown
  *
  * 由content all-txt區塊切出正文轉Markdown(保留圖片), 並產生含title、source、author、published與created(抓取當下之台北日期'YYYY-MM-DD')之YAML frontmatter;
- * 文章已下架時站方會302跳首頁, 本函數偵測此模式並回status為'error'且error為'article-not-found'
+ * 文章已下架時站方會302跳首頁, 本函數偵測此模式並回status為'error'且error為'article-not-found'; 有正文而找不到標題時error為'title-not-found'
  *
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {String} opt.url 輸入文章網址字串
@@ -819,7 +810,7 @@ async function fetchArticle(opt = {}) {
     }
 
     //偵測「文章下架被302跳首頁」, 即title為單純「观察者网」且找不到content all-txt區塊
-    let titleRaw = extractHtmlTitle(html) || ''
+    let titleRaw = extractTitle(html) || ''
     let contentBlock = extractDivContent(html, 'content all-txt')
     if (titleRaw === '观察者网' || titleRaw === '觀察者網' || !contentBlock) {
         return {
@@ -830,6 +821,19 @@ async function fetchArticle(opt = {}) {
             fetched_at: new Date().toISOString(),
             error: 'article-not-found',
             message: `無此文章（title="${titleRaw}"，可能已下架或 URL 不正確）。`,
+        }
+    }
+
+    //有正文而取不到標題者為頁面結構改變, 不以空標題視為成功
+    if (!titleRaw) {
+        return {
+            status: 'error',
+            site: 'guancha',
+            mode: 'fetch',
+            url,
+            fetched_at: new Date().toISOString(),
+            error: 'title-not-found',
+            message: '頁面有正文但找不到標題（可能為網站改版）。',
         }
     }
 
