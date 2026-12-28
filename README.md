@@ -166,7 +166,7 @@ let test = async () => {
     //中文評論網站: 觀察者網, 依主題中文名查文章清單, 自動選用可翻頁之欄目slug
     let r11 = await wi.fetchGuancha.fetchTopicArticles({ name: '财经', maxPages: 1, useShowLog: false })
     console.log('guancha:', r11.status, r11.resolved.slug, r11.count)
-    // => guancha: success CaiJing 30
+    // => guancha: success CaiJing 20
 
     //查無資料時回status為success且count為0, 抓取失敗才回status為error, 兩者可明確區分
     let r12 = await wi.fetchGuancha.fetchAuthorArticles({ name: '不存在的作者XYZ', useShowLog: false })
@@ -301,6 +301,16 @@ server.close()
 ```
 
 ## Breaking changes
+
+晚於1.0.100之行為改變:
+- `fetchGuancha`改用觀察者網現行之網址:作者頁為`/author/<slug>`,`fetchAuthorArticles`結果之`resolved.url`隨之為`<baseUrl>/author/<slug>`(原為`<baseUrl>/<slug>`)。以`opt.baseUrl`指向自備之鏡像或測試伺服器者,須提供`/`內之`/author/<slug>`連結與`/author/<slug>/<頁碼>`。
+- `fetchGuancha`之`slug`:另收間隔號`·`與字間之單一空格(如`'GongYe·KeJi'`、`'Omena K'`),一律給未編碼之寫法;拒絕訊息改為`invalid opt.slug: must be a string of letters, digits, _, - or ·, words may be separated by one space`。結果內之`url`為編碼後之網址,`slug`為未編碼之寫法。
+- `fetchGuancha.KNOWN_TOPICS`依站方現行欄目與專題更新為40筆:
+  - 移除站方已停用之`财经-大頻道`、`军事-大頻道`、`美国一梦`,以此名稱查詢者回`error: 'topic-not-in-table'`。
+  - 名稱不變而`slug`改變:`科技`(`GongYe·KeJi`)、`产经`(`ChanJing`)、`一周军事观察`(`YiZhouJunShiGuanCha`)、`非洲之窗`(`FeiZhouZhiChuang`)、`观察者头条`(`GuanChaZheTouTiao`)。
+  - 新增`国际`、`观健康`、`全球南方之声`、`世界科先声`、`龙象之间`、`书评`、`中国经济`、`观网财经-科创`、`产经 科创`、`航空航天`、`中美关系`、`应对特朗普冲击波`、`北美观察`、`欧洲乱局`。
+- `fetchGuancha`之`maxPages`:上限與預設由50改為150。站方現行每頁20篇,預設最多約3,000篇;文章多之欄目逐頁間隔`pageDelayMs`,全抓須數分鐘,只要近期文章者自行給較小之值。
+- `fetchAisixiang.fetchAuthorArticles`:文章之`category`取自頁面實際之分類標題(如`译作`、`小说`、`书信`、`未分类文章`),原只認得8種,其餘分類之文章會被記為前一個分類。以`category`篩選者檢查所列之值。
 
 晚於1.0.99之行為改變:
 

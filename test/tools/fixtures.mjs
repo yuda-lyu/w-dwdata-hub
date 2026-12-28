@@ -426,6 +426,7 @@ let aisixiangAuthorHtml = `<!DOCTYPE html><html><head><title>葛兆光_爱思想
 
 
 let aisixiangEmptyAuthorHtml = `<!DOCTYPE html><html><head><title>无文章_爱思想</title></head><body>
+<div class="thinktank-author-avatar"></div>
 <h3>论文</h3>
 </body></html>`
 
@@ -489,17 +490,17 @@ let aisixiangBadArticleHtml = '<!DOCTYPE html><html><head><title>不存在_爱�
 //首頁底部A-Z作者索引, <dt>[A-Z]</dt>需達門檻(5)以供isHomepageHtml偵測
 let guanchaHomeHtml = `<!DOCTYPE html><html><head><title>观察者网</title></head><body>
 <div class="index-wrap">观察者网首页内容区块，此处為版面主體，長度足供curl之最短長度檢核通過。</div>
-<dl class="fix"><dt>A</dt><dd><a href="/AnSheng/list_1.shtml">安生</a></dd></dl>
-<dl class="fix"><dt>B</dt><dd><a href="/BaiTong/list_1.shtml">白彤东</a></dd></dl>
-<dl class="fix"><dt>C</dt><dd><a href="/ChenPing/list_1.shtml">陈平</a></dd></dl>
-<dl class="fix"><dt>D</dt><dd><a href="/DaiXu/list_1.shtml">戴旭</a></dd></dl>
-<dl class="fix"><dt>J</dt><dd><a href="/JinCanRong/list_1.shtml">金灿荣</a></dd></dl>
-<dl class="fix"><dt>Z</dt><dd><a href="/ZhangWeiWei/list_1.shtml">张维为</a></dd></dl>
+<dl class="fix"><dt>A</dt><dd><a href="/author/AnSheng">安生</a> <a href="/author/AiDeHua%C2%B7LuSi">爱德华·卢斯</a></dd></dl>
+<dl class="fix"><dt>B</dt><dd><a href="/author/BaiTong">白彤东</a></dd></dl>
+<dl class="fix"><dt>C</dt><dd><a href="/author/ChenPing">陈平</a></dd></dl>
+<dl class="fix"><dt>D</dt><dd><a href="/author/DaiXu">戴旭</a></dd></dl>
+<dl class="fix"><dt>J</dt><dd><a href="/author/JinCanRong">金灿荣</a></dd></dl>
+<dl class="fix"><dt>Z</dt><dd><a href="/author/ZhangWeiWei">张维为</a></dd></dl>
 </body></html>`
 
 
 let guanchaListPage1Html = `<!DOCTYPE html><html><head><title>安生-观察者网</title></head><body>
-<ul class="list-wrap">
+<ul class="auther-column-list fix" data-total="3" data-page="1">
 <li><a href="/AnSheng/2026_08_07_800001.shtml" title="觀察者網標題一">觀察者網標題一</a></li>
 <li><a href="/AnSheng/2026_08_06_800002.shtml" title="觀察者網標題二">觀察者網標題二</a></li>
 </ul>
@@ -508,10 +509,19 @@ let guanchaListPage1Html = `<!DOCTYPE html><html><head><title>安生-观察者�
 
 
 let guanchaListPage2Html = `<!DOCTYPE html><html><head><title>安生-观察者网</title></head><body>
-<ul class="list-wrap">
+<ul class="auther-column-list fix" data-total="3" data-page="2">
 <li><a href="/AnSheng/2026_08_05_800003.shtml" title="觀察者網標題三">觀察者網標題三</a></li>
 </ul>
 <div class="page">此區為分頁列, 內容補長以通過curl之最短長度檢核。</div>
+</body></html>`
+
+
+//文章連結之slug含間隔號(原字與已編碼兩種寫法)
+let guanchaListDotHtml = `<!DOCTYPE html><html><head><title>科技-观察者网</title></head><body>
+<ul class="column-list fix" data-total="2" data-page="1">
+<li><h4 class="module-title"><a href="/GongYe·KeJi/2026_12_25_913966.shtml" target="_blank">標題甲</a></h4><p>摘要<a href="/GongYe·KeJi/2026_12_25_913966.shtml" target="_blank">[全文]</a></p></li>
+<li><h4 class="module-title"><a href="/GongYe%C2%B7KeJi/2026_12_24_913787.shtml" target="_blank">標題乙</a></h4></li>
+</ul>
 </body></html>`
 
 
@@ -589,5 +599,6 @@ export {
     guanchaListPage1Html,
     guanchaListPage2Html,
     guanchaListEmptyHtml,
+    guanchaListDotHtml,
     guanchaArticleHtml
 }

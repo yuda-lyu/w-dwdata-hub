@@ -28,8 +28,8 @@ let USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
 let PAGE_DELAY_MS = 1000
 
 
-//翻頁安全上限, 50頁×60筆=3000筆
-let MAX_PAGES = 50
+//翻頁安全上限, 站方每頁20筆, 150頁×20筆=3000筆
+let MAX_PAGES = 150
 
 
 //翻頁時連續失敗達此頁數即停止, 避免站方故障時逐頁重試至MAX_PAGES
@@ -37,16 +37,21 @@ let MAX_FAILED_IN_ROW = 2
 
 
 //列表頁之文章清單區塊, 解析得0筆時須區塊仍在且其內無連結才是確實沒有文章
-let SELECTOR_LIST = 'ul.list-wrap, ul.column-list'
-let SELECTOR_LIST_LINK = 'ul.list-wrap a, ul.column-list a'
+//ul.auther-column-list為作者頁所用(站方之拼法)
+let SELECTOR_LIST = 'ul.list-wrap, ul.column-list, ul.auther-column-list'
+let SELECTOR_LIST_LINK = 'ul.list-wrap a, ul.column-list a, ul.auther-column-list a'
 
 
 //預設值
 let DEFAULT_MAX_RETRIES = 5
 
 
-//使用端給定之slug格式(併入網址路徑)
-let SLUG_RE = /^[A-Za-z0-9_-]+$/
+//使用端給定之slug格式(併入網址路徑), 站方之slug可含間隔號·(如'GongYe·KeJi')與字間單一空格(如'Omena K')
+let SLUG_RE = /^[A-Za-z0-9_·-]+( [A-Za-z0-9_·-]+)*$/
+
+
+//slug格式不符之錯誤訊息
+let MSG_SLUG = 'invalid opt.slug: must be a string of letters, digits, _, - or ·, words may be separated by one space'
 
 
 //偵測首頁之門檻, 首頁底部A-Z作者索引實測有約22個<dt>[A-Z]</dt>, 真實list頁為0個
@@ -57,42 +62,52 @@ let HOMEPAGE_DT_THRESHOLD = 5
 /**
  * 已知主題對照表
  *
- * 觀察者網無公開主題清單頁, 本表為手工整理(由首頁專題標籤與大頻道nav), 未涵蓋者請直接傳slug。
- * 注意：同一中文名有多個slug時(如「财经」對應大頻道/economy與分頁欄目/CaiJing),
- * 分頁欄目slug必須排在前面, 因lookupTopic採first-match;
- * /economy等大頻道是「精選首頁」不分頁, /CaiJing等欄目才能以list_N.shtml翻頁全抓
+ * 觀察者網無公開主題清單頁, 本表為手工整理(由首頁導覽之欄目與專題標籤), 未涵蓋者請直接傳slug。
+ * 每個中文名只有一個slug, 皆可以/<slug>/list_N.shtml翻頁(站方轉往/column/<slug>/N或/special/<slug>/N); slug區分大小寫
  */
 let TOPICS = [
-    //中文名重複者, 分頁版slug在前, 大頻道版slug用獨立中文名標記避免覆蓋
-    { slug: 'CaiJing', name: '财经' }, //分頁版(首選)
-    { slug: 'economy', name: '财经-大頻道' }, //大頻道精選首頁, 不分頁
-    { slug: 'JunShi', name: '军事' }, //分頁版(首選)
-    { slug: 'military-affairs', name: '军事-大頻道' }, //大頻道精選首頁, 不分頁
+    //欄目(首頁上方之導覽)
+    { slug: 'GuoJi·ZhanLue', name: '国际' },
+    { slug: 'JunShi', name: '军事' },
+    { slug: 'CaiJing', name: '财经' },
+    { slug: 'ChanJing', name: '产经' },
+    { slug: 'GongYe·KeJi', name: '科技' },
+    { slug: 'qiche', name: '观出行' },
+    { slug: 'GuanJinRong', name: '观金融' },
+    { slug: 'GuanJianKang', name: '观健康' },
+    { slug: 'ChengShi', name: '城事' },
     { slug: 'ZhengZhi', name: '政治' },
     { slug: 'WenHua', name: '文化' },
-    { slug: 'chanjing', name: '产经' },
-    { slug: 'qiche', name: '观出行' },
-    { slug: 'gongye-keji', name: '科技' },
-    { slug: 'ChengShi', name: '城事' },
-    { slug: 'GuanJinRong', name: '观金融' },
-    { slug: 'XinShiDai', name: '新时代' },
-    { slug: 'ChaoJiGongCheng', name: '超级工程' },
-    { slug: 'NengYuanZhanLue', name: '能源战略' },
-    { slug: 'RenGongZhiNeng', name: '人工智能' },
+    //專題
+    { slug: 'GuanChaZheTouTiao', name: '观察者头条' },
     { slug: 'XinZhiGuanChaSuoNews', name: '心智观察所' },
-    { slug: 'YiLangJuShi', name: '伊朗局势' },
-    { slug: 'MeiGuoMeng', name: '美国一梦' },
-    { slug: 'MeiGuoJingJi', name: '美国经济' },
-    { slug: 'ELuoSiZhiSheng', name: '俄罗斯之声' },
-    { slug: 'lianganyuanzhuopai', name: '两岸圆桌派' },
     { slug: 'ZheJiuShiZhongGuo', name: '这就是中国' },
-    { slug: 'YiZhouJunQingGuanCha', name: '一周军事观察' },
-    { slug: 'feizhoushangkou', name: '非洲之窗' },
-    { slug: 'toutiao', name: '观察者头条' },
+    { slug: 'YiZhouJunShiGuanCha', name: '一周军事观察' },
+    { slug: 'GlobalSouthAcademicForum', name: '全球南方之声' },
+    { slug: 'WorldScientificForefront', name: '世界科先声' },
+    { slug: 'LongXiangZhiJian', name: '龙象之间' },
+    { slug: 'shuping', name: '书评' },
+    { slug: 'zhongguojingji', name: '中国经济' },
+    { slug: 'MeiGuoJingJi', name: '美国经济' },
+    { slug: 'GuanWangCaiJingKeChuang', name: '观网财经-科创' },
+    { slug: 'CJkechuang', name: '产经 科创' },
     { slug: 'gushi', name: '股市' },
     { slug: 'guanwangwenyu', name: '新潮观鱼' },
-    { slug: 'jingtiriben', name: '冲破战后秩序 日本想干什么' },
+    { slug: 'HangKongHangTian', name: '航空航天' },
+    { slug: 'RenGongZhiNeng', name: '人工智能' },
+    { slug: 'ChaoJiGongCheng', name: '超级工程' },
+    { slug: 'NengYuanZhanLue', name: '能源战略' },
+    { slug: 'XinShiDai', name: '新时代' },
+    { slug: 'ZhongMeiGuanXi', name: '中美关系' },
+    { slug: 'TrumpShockWave', name: '应对特朗普冲击波' },
+    { slug: 'beimeiguancha', name: '北美观察' },
+    { slug: 'OuZhouDongLuan', name: '欧洲乱局' },
+    { slug: 'YiLangJuShi', name: '伊朗局势' },
+    { slug: 'ELuoSiZhiSheng', name: '俄罗斯之声' },
+    { slug: 'FeiZhouZhiChuang', name: '非洲之窗' },
+    { slug: 'lianganyuanzhuopai', name: '两岸圆桌派' },
     { slug: 'DaoGuoDianAVI', name: '日本' },
+    { slug: 'jingtiriben', name: '冲破战后秩序 日本想干什么' },
 ]
 
 
@@ -223,6 +238,23 @@ function extractPubTime(html) {
 
 
 /**
+ * 由頁面連結之路徑片段取slug, 已編碼者(%XX)先解碼, 無法解碼者原樣回傳
+ *
+ * @param {String} s 輸入路徑片段字串
+ * @returns {String} 回傳slug字串
+ */
+function readSlug(s) {
+    let r = decodeEntities(s).trim()
+    try {
+        return decodeURIComponent(r)
+    }
+    catch (err) {
+        return r
+    }
+}
+
+
+/**
  * 由首頁底部A-Z索引解析作者對照
  *
  * @param {String} html 輸入首頁HTML字串
@@ -237,10 +269,10 @@ function parseAuthorIndex(html) {
     let reDt = buildTagRe('dt', '\\s*([A-Z])\\s*').source
     let dlBlocks = [...flat.matchAll(new RegExp(`${reDt}\\s*<dd[^>]*>([\\s\\S]*?)<\\/dd>`, 'g'))]
     for (let [, letter, body] of dlBlocks) {
-        let linkRe = /<a[^>]+href="(?:\.\.\/|\/)?([A-Za-z][a-zA-Z0-9_-]+)\/list_1\.shtml"[^>]*>([^<]+)<\/a>/g
+        let linkRe = /<a[^>]+href="\/author\/([^"/?#]+)\/?"[^>]*>([^<]+)<\/a>/g
         let m
         while ((m = linkRe.exec(body)) !== null) {
-            let slug = m[1]
+            let slug = readSlug(m[1])
             let name = decodeEntities(m[2]).trim()
             if (!name || seen.has(slug)) {
                 continue
@@ -270,10 +302,10 @@ function parseListPage(html, baseUrl) {
     let items = []
     let seen = new Set()
 
-    let linkRe = /<a[^>]+href="\/([A-Za-z][a-zA-Z0-9_-]+)\/(\d{4}_\d{2}_\d{2}_\d+)\.shtml"(?:[^>]*title="([^"]+)")?[^>]*>([^<]*)<\/a>/g
+    let linkRe = /<a[^>]+href="\/([^"/?#]+)\/(\d{4}_\d{2}_\d{2}_\d+)\.shtml"(?:[^>]*title="([^"]+)")?[^>]*>([^<]*)<\/a>/g
     let m
     while ((m = linkRe.exec(flat)) !== null) {
-        let articleSlug = m[1]
+        let articleSlug = readSlug(m[1])
         let dateId = m[2]
         let titleAttr = m[3] && decodeEntities(m[3]).trim()
         let inner = m[4] && decodeEntities(m[4]).trim()
@@ -283,7 +315,7 @@ function parseListPage(html, baseUrl) {
             continue
         }
         seen.add(key)
-        items.push({ url: `${baseUrl}/${articleSlug}/${dateId}.shtml`, title, slug: articleSlug })
+        items.push({ url: `${baseUrl}/${encodeURIComponent(articleSlug)}/${dateId}.shtml`, title, slug: articleSlug })
     }
 
     return items
@@ -291,16 +323,31 @@ function parseListPage(html, baseUrl) {
 
 
 /**
+ * 列表頁之路徑, 作者頁為/author/<slug>/N, 欄目與專題為/<slug>/list_N.shtml(由站方轉往/column/<slug>/N或/special/<slug>/N)
+ *
+ * @param {String} kind 輸入種類字串，'author'或'topic'
+ * @param {String} slug 輸入欄目或作者之slug字串
+ * @param {Integer} page 輸入頁碼整數
+ * @returns {String} 回傳路徑字串，以'/'開頭
+ */
+function getListPath(kind, slug, page) {
+    let s = encodeURIComponent(slug)
+    return kind === 'author' ? `/author/${s}/${page}` : `/${s}/list_${page}.shtml`
+}
+
+
+/**
  * 抓取單一列表頁
  *
+ * @param {String} kind 輸入種類字串，'author'或'topic'
  * @param {String} slug 輸入欄目或作者之slug字串
  * @param {Integer} page 輸入頁碼整數
  * @param {Object} cfg 輸入已正規化之設定物件
  * @returns {Promise} 回傳Promise，resolve回傳文章物件陣列，被導向首頁者回傳null；抓取失敗或0筆且缺少清單區塊時reject回傳錯誤物件
  */
-async function fetchListPage(slug, page, cfg) {
+async function fetchListPage(kind, slug, page, cfg) {
 
-    let html = await fetchHtml(`${cfg.baseUrl}/${slug}/list_${page}.shtml`, cfg)
+    let html = await fetchHtml(`${cfg.baseUrl}${getListPath(kind, slug, page)}`, cfg)
 
     //偵測「不存在的slug或超過末頁被302跳首頁」
     if (isHomepageHtml(html)) {
@@ -319,15 +366,16 @@ async function fetchListPage(slug, page, cfg) {
 /**
  * 自動翻頁抓取全部列表頁
  *
- * 逐頁抓/<slug>/list_N.shtml, 適用於作者頁、欄目頁與主題集頁;
+ * 逐頁抓取(路徑見getListPath), 適用於作者頁、欄目頁與專題頁;
  * 第1頁失敗或被302導向首頁(代表slug不存在)時拋錯; 後續頁為404、被導向首頁或無新項目者視為到底,
  * 其他失敗記入failed_pages並續抓下一頁, 連續MAX_FAILED_IN_ROW頁失敗即停止翻頁
  *
+ * @param {String} kind 輸入種類字串，'author'或'topic'
  * @param {String} slug 輸入欄目或作者之slug字串
  * @param {Object} cfg 輸入已正規化之設定物件
  * @returns {Promise} 回傳Promise，resolve回傳{items,pages_fetched,failed_pages}
  */
-async function fetchAllListPages(slug, cfg) {
+async function fetchAllListPages(kind, slug, cfg) {
 
     let all = []
     let seen = new Set()
@@ -347,7 +395,7 @@ async function fetchAllListPages(slug, cfg) {
 
         let items = null
         try {
-            items = await fetchListPage(slug, page, cfg)
+            items = await fetchListPage(kind, slug, page, cfg)
         }
         catch (err) {
             if (page === 1) {
@@ -428,7 +476,7 @@ async function loadAuthors(cfg) {
  * @param {String} [opt.baseUrl='https://www.guancha.cn'] 輸入網站根網址字串，供測試或改指向鏡像時覆寫
  * @param {Integer} [opt.maxRetries=5] 輸入最大重試次數整數，預設5
  * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，預設1000
- * @param {Integer} [opt.maxPages=50] 輸入翻頁上限正整數，上限為50，預設50
+ * @param {Integer} [opt.maxPages=150] 輸入翻頁上限正整數，上限為150，預設150，站方每頁20筆
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
  * @returns {Promise} 回傳Promise，resolve回傳作者物件陣列，各物件為{slug,name,letter}；抓取失敗或首頁解析不出任何作者時resolve回傳{status:'error',site,mode,fetched_at,reason,error}
  * @example
@@ -497,7 +545,7 @@ function lookupAuthor(authors, name) {
 /**
  * 由已知主題對照表查找指定名稱之主題
  *
- * 採first-match, 故同名時分頁版slug優先(見KNOWN_TOPICS說明)
+ * 名稱須與對照表所列者完全相同(站方之簡體寫法), 對照表見KNOWN_TOPICS
  *
  * @param {String} name 輸入主題名稱字串
  * @returns {Object|null} 回傳主題物件，查無時回傳null
@@ -529,11 +577,11 @@ function lookupTopic(name) {
  *
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {String} [opt.name] 輸入作者中文名字串，與slug擇一必填
- * @param {String} [opt.slug] 輸入作者slug字串，與name擇一必填，須為英數字、_或-組成，不符者reject
+ * @param {String} [opt.slug] 輸入作者slug字串，與name擇一必填，即作者頁網址/author/<slug>內之未編碼寫法(如'AnSheng'、'AiDeHua·LuSi'、'Omena K')，須為英數字、_、-或·組成且字間可有單一空格，不符者reject
  * @param {String} [opt.baseUrl='https://www.guancha.cn'] 輸入網站根網址字串，供測試或改指向鏡像時覆寫
  * @param {Integer} [opt.maxRetries=5] 輸入最大重試次數整數，預設5
  * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，預設1000
- * @param {Integer} [opt.maxPages=50] 輸入翻頁上限正整數，上限為50，預設50
+ * @param {Integer} [opt.maxPages=150] 輸入翻頁上限正整數，上限為150，預設150，站方每頁20筆
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
  * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,query,resolved,fetched_at,count,items}，第2頁以後有抓取失敗之頁時另帶failedPages(頁碼陣列)，抓取或解析失敗時resolve回傳{status:'error',site,mode,query,fetched_at,reason,error}，name與slug皆未給時reject回傳錯誤物件
  * @example
@@ -568,7 +616,7 @@ async function fetchAuthorArticles(opt = {}) {
     }
     //slug併入網址路徑, 給了而格式不符即拋錯, 須於任何請求之前
     if (slug && !SLUG_RE.test(slug)) {
-        throw new Error('invalid opt.slug: must be a string of letters, digits, _ or -')
+        throw new Error(MSG_SLUG)
     }
     if (!name && !slug) {
         throw new Error('invalid opt.name: must be a non-empty string when opt.slug is not given')
@@ -619,11 +667,11 @@ async function fetchAuthorArticles(opt = {}) {
         resolvedName = author.name
     }
 
-    let url = `${cfg.baseUrl}/${resolvedSlug}`
+    let url = `${cfg.baseUrl}/author/${encodeURIComponent(resolvedSlug)}`
 
     let listResult = null
     try {
-        listResult = await fetchAllListPages(resolvedSlug, cfg)
+        listResult = await fetchAllListPages('author', resolvedSlug, cfg)
     }
     catch (err) {
         return {
@@ -757,11 +805,11 @@ async function fetchTitleArticles(keyword, opt = {}) {
  *
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {String} [opt.name] 輸入主題中文名字串，與slug擇一必填
- * @param {String} [opt.slug] 輸入主題slug字串，與name擇一必填，須為英數字、_或-組成，不符者reject
+ * @param {String} [opt.slug] 輸入主題slug字串，與name擇一必填，須為未編碼之寫法(如'CaiJing'、'GongYe·KeJi')，由英數字、_、-或·組成且字間可有單一空格，不符者reject
  * @param {String} [opt.baseUrl='https://www.guancha.cn'] 輸入網站根網址字串，供測試或改指向鏡像時覆寫
  * @param {Integer} [opt.maxRetries=5] 輸入最大重試次數整數，預設5
  * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，預設1000
- * @param {Integer} [opt.maxPages=50] 輸入翻頁上限正整數，上限為50，預設50
+ * @param {Integer} [opt.maxPages=150] 輸入翻頁上限正整數，上限為150，預設150，站方每頁20筆
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
  * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,query,resolved,fetched_at,count,items}，第2頁以後有抓取失敗之頁時另帶failedPages(頁碼陣列)，抓取或解析失敗時resolve回傳{status:'error',site,mode,query,fetched_at,reason,error}，name與slug皆未給時reject回傳錯誤物件
  * @example
@@ -796,7 +844,7 @@ async function fetchTopicArticles(opt = {}) {
     }
     //slug併入網址路徑, 給了而格式不符即拋錯, 須於任何請求之前
     if (slug && !SLUG_RE.test(slug)) {
-        throw new Error('invalid opt.slug: must be a string of letters, digits, _ or -')
+        throw new Error(MSG_SLUG)
     }
     if (!name && !slug) {
         throw new Error('invalid opt.name: must be a non-empty string when opt.slug is not given')
@@ -827,11 +875,11 @@ async function fetchTopicArticles(opt = {}) {
         resolvedName = topic.name
     }
 
-    let url = `${cfg.baseUrl}/${resolvedSlug}`
+    let url = `${cfg.baseUrl}/${encodeURIComponent(resolvedSlug)}`
 
     let listResult = null
     try {
-        listResult = await fetchAllListPages(resolvedSlug, cfg)
+        listResult = await fetchAllListPages('topic', resolvedSlug, cfg)
     }
     catch (err) {
         return {
@@ -872,7 +920,7 @@ async function fetchTopicArticles(opt = {}) {
  * @param {String} [opt.baseUrl='https://www.guancha.cn'] 輸入網站根網址字串，供測試或改指向鏡像時覆寫
  * @param {Integer} [opt.maxRetries=5] 輸入最大重試次數整數，預設5
  * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，預設1000
- * @param {Integer} [opt.maxPages=50] 輸入翻頁上限正整數，上限為50，預設50
+ * @param {Integer} [opt.maxPages=150] 輸入翻頁上限正整數，上限為150，預設150，站方每頁20筆
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
  * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,url,title,author,published,chars,markdown}，抓取或解析失敗時resolve回傳{status:'error',site,mode,url,fetched_at,error}，url非有效字串時reject回傳錯誤物件
  * @example

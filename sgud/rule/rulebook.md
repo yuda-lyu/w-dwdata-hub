@@ -184,11 +184,11 @@
 
   | 函數 | 必要結構(0 筆時才檢) | 判準 |
   |---|---|---|
-  | `fetchAisixiang` 作者頁 | 分類標題或 class 含 `thinktank-author-` 之元素;且文章清單內無 `/data/` 連結 | 已套 |
+  | `fetchAisixiang` 作者頁 | class 含 `thinktank-author-` 之元素(只有標題者不算);且文章清單內無 `/data/` 連結 | 已套 |
   | `fetchAisixiang` 關鍵字與標題搜尋 | `div.search_list`;且其內無連結 | 已套 |
   | `fetchAisixiang` 主題頁 | `div.tips` 或 `div.list_page`;且頁內無 `/data/` 連結 | 已套 |
   | `fetchAisixiang` 作者清單、主題清單,`fetchGuancha` 作者索引 | 至少 1 筆(站方必有) | 已套 |
-  | `fetchGuancha` 列表頁 | `ul.list-wrap` 或 `ul.column-list`;且其內無連結 | 已套 |
+  | `fetchGuancha` 列表頁 | `ul.list-wrap`、`ul.column-list` 或 `ul.auther-column-list`(作者頁,站方之拼法);且其內無連結 | 已套 |
   | `fetchCnyes` | `items.data` 為陣列(空陣列為沒有更多資料) | 已套 |
   | `fetchTwseStock`、`fetchTwseMargin`、`fetchTwseT86`、`fetchTpexStock`、`fetchTpexMargin`、`fetchTpex3insti` | 目標表存在、欄位相符、各列為陣列 | 已套 |
   | `fetchTaifex` | 行情之到期月份欄、Put/Call Ratio 之買賣權欄 | 已套 |

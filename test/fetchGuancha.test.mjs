@@ -2,6 +2,7 @@ import assert from 'assert'
 import fetchGuancha, {
     BASE_URL,
     KNOWN_TOPICS,
+    MAX_PAGES,
     isHomepageHtml,
     parseListPage,
     fetchAuthorsList,
@@ -54,16 +55,23 @@ describe('fetchGuancha', function() {
         assert.strict.deepEqual(r, rr)
     })
 
-    it('KNOWN_TOPICS之分頁版slug排在大頻道版之前, 令lookupTopic之first-match取到可翻頁者', function() {
+    it('KNOWN_TOPICS之中文名與slug皆不重複', function() {
+        let n = KNOWN_TOPICS.length
+        let r = [new Set(KNOWN_TOPICS.map((t) => t.name)).size, new Set(KNOWN_TOPICS.map((t) => t.slug)).size]
+        assert.strict.deepEqual(r, [n, n])
+    })
+
+    it('lookupTopic以中文名取slug, 查無者為null', function() {
         let r = [
             lookupTopic('财经').slug,
             lookupTopic('军事').slug,
             lookupTopic('俄罗斯之声').slug,
+            lookupTopic('科技').slug,
             lookupTopic('不存在的主題XYZ'),
             lookupTopic(''),
             lookupTopic(null),
         ]
-        let rr = ['CaiJing', 'JunShi', 'ELuoSiZhiSheng', null, null, null]
+        let rr = ['CaiJing', 'JunShi', 'ELuoSiZhiSheng', 'GongYe·KeJi', null, null, null]
         assert.strict.deepEqual(r, rr)
     })
 
@@ -88,7 +96,7 @@ describe('fetchGuancha', function() {
     it('fetchAuthorsList由首頁A-Z索引解析作者對照', async function() {
         let t = await fetchAuthorsList(optFast)
         let r = [t.length, t[0], lookupAuthor(t, '张维为').slug, lookupAuthor(t, '不存在XYZ')]
-        let rr = [6, { slug: 'AnSheng', name: '安生', letter: 'A' }, 'ZhangWeiWei', null]
+        let rr = [7, { slug: 'AnSheng', name: '安生', letter: 'A' }, 'ZhangWeiWei', null]
         assert.strict.deepEqual(r, rr)
     })
 
@@ -107,10 +115,35 @@ describe('fetchGuancha', function() {
         assert.strict.deepEqual(r, rr)
     })
 
+    it('翻頁上限為150頁', function() {
+        assert.strict.equal(MAX_PAGES, 150)
+    })
+
+    it('slug含間隔號者: 網址路徑編碼後請求, 文章之slug為原字而url為編碼後', async function() {
+        let items = [
+            { url: svr.url('/GongYe%C2%B7KeJi/2026_12_25_913966.shtml'), title: '標題甲', slug: 'GongYe·KeJi' },
+            { url: svr.url('/GongYe%C2%B7KeJi/2026_12_24_913787.shtml'), title: '標題乙', slug: 'GongYe·KeJi' },
+        ]
+        let t = await fetchAuthorArticles({ ...optFast, name: '爱德华·卢斯', maxPages: 1 })
+        assert.strict.deepEqual([t.status, t.resolved.slug, t.resolved.url, t.items], ['success', 'AiDeHua·LuSi', svr.url('/author/AiDeHua%C2%B7LuSi'), items])
+        let t2 = await fetchTopicArticles({ ...optFast, name: '科技', maxPages: 1 })
+        assert.strict.deepEqual([t2.status, t2.resolved.slug, t2.resolved.url, t2.items], ['success', 'GongYe·KeJi', svr.url('/GongYe%C2%B7KeJi'), items])
+        //直接給slug者亦同, 含字間空格者
+        for (let [slug, path] of [['AiDeHua·LuSi', '/author/AiDeHua%C2%B7LuSi'], ['Omena K', '/author/Omena%20K']]) {
+            let r = await fetchAuthorArticles({ ...optFast, slug, maxPages: 1 })
+            assert.strict.deepEqual([r.status, r.resolved.slug, r.resolved.url, r.items], ['success', slug, svr.url(path), items])
+        }
+    })
+
+    it('文章連結之slug無法解碼者保留原字', function() {
+        let r = parseListPage('<a href="/A%E0%/2026_12_25_1.shtml" title="甲">甲</a>', 'http://127.0.0.1')
+        assert.strict.deepEqual(r, [{ url: 'http://127.0.0.1/A%25E0%25/2026_12_25_1.shtml', title: '甲', slug: 'A%E0%' }])
+    })
+
     it('fetchAuthorArticles查無作者時回success且count為0並附說明', async function() {
         let t = await fetchAuthorArticles({ ...optFast, name: '完全不存在的作者XYZ123' })
         let r = [t.status, t.count, t.items, t.authors_count, t.message.includes('尚無此作者文章')]
-        let rr = ['success', 0, [], 6, true]
+        let rr = ['success', 0, [], 7, true]
         assert.strict.deepEqual(r, rr)
     })
 

@@ -354,21 +354,25 @@ function serverForTest() {
 
             //===== 觀察者網 =====
 
-            if (pathname === '/' || pathname === '/NotExistSlug/list_1.shtml') {
+            if (pathname === '/' || pathname === '/NotExistSlug/list_1.shtml' || pathname === '/author/NotExistSlug/1') {
                 //站方對不存在之slug會302跳首頁, 此處直接回首頁內容以重現該情境
                 sendHtml(200, fx.guanchaHomeHtml)
                 return
             }
-            if (pathname === '/AnSheng/list_1.shtml') {
+            if (pathname === '/author/AnSheng/1') {
                 sendHtml(200, fx.guanchaListPage1Html)
                 return
             }
-            if (pathname === '/AnSheng/list_2.shtml') {
+            if (pathname === '/author/AnSheng/2') {
                 sendHtml(200, fx.guanchaListPage2Html)
                 return
             }
-            if (pathname.startsWith('/AnSheng/list_')) {
+            if (pathname.startsWith('/author/AnSheng/')) {
                 sendHtml(200, fx.guanchaListEmptyHtml)
+                return
+            }
+            if (pathname === '/author/AiDeHua%C2%B7LuSi/1' || pathname === '/author/Omena%20K/1' || pathname === '/GongYe%C2%B7KeJi/list_1.shtml') {
+                sendHtml(200, fx.guanchaListDotHtml)
                 return
             }
             if (pathname === '/AnSheng/2026_08_07_800001.shtml') {

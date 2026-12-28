@@ -188,20 +188,20 @@ describe('unit-inputGuards', function() {
             assert.strict.deepEqual(r, rr)
         })
 
-        it('fetchGuancha: slug非英數底線連字號者拋固定訊息, 且不發出請求', async function() {
+        it('fetchGuancha: slug不符格式者拋固定訊息, 且不發出請求', async function() {
             let c0 = svr.getCount('/')
             let r = []
-            for (let slug of ['../x', 'a/b', 'a.b', 'x?y', 'x#y', '%2e', 'a b', '.\n.', '台灣']) {
+            for (let slug of ['../x', 'a/b', 'a.b', 'x?y', 'x#y', '%2e', 'a  b', ' a', 'a ', '.\n.', '台灣']) {
                 r.push(await msgOf(guanchaAuthor({ ...opt, pageDelayMs: 0, slug })))
                 r.push(await msgOf(guanchaTopic({ ...opt, pageDelayMs: 0, slug })))
             }
-            let rr = Array(18).fill('invalid opt.slug: must be a string of letters, digits, _ or -')
+            let rr = Array(22).fill('invalid opt.slug: must be a string of letters, digits, _, - or ·, words may be separated by one space')
             assert.strict.deepEqual(r, rr)
             assert.strict.deepEqual(svr.getCount('/') - c0, 0)
         })
 
         it('fetchGuancha: 主題對照表之slug皆符合格式', function() {
-            let r = KNOWN_TOPICS.filter((t) => !/^[A-Za-z0-9_-]+$/.test(t.slug))
+            let r = KNOWN_TOPICS.filter((t) => !/^[A-Za-z0-9_·-]+$/.test(t.slug))
             assert.strict.deepEqual(r, [])
         })
 

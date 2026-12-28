@@ -116,29 +116,29 @@ function buildErrorResult(mode, info, err) {
 /**
  * 找出作者專欄頁之各分類標題位置
  *
+ * 頁內每一個h3皆為分類標題, 分類名稱取自標題文字而不限定清單(現行有论文、时评、随笔、著作、演讲、读书、译作、小说、书信、访谈、未分类文章)
+ *
  * @param {String} html 輸入作者專欄頁HTML字串
  * @returns {Array} 回傳依位置排序之分類物件陣列，各物件為{cat,pos}
  */
 function findAuthorCategories(html) {
 
-    let cats = ['论文', '时评', '随笔', '著作', '演讲', '读书', '访谈', '未分类']
     let positions = []
-    for (let cat of cats) {
-        let re = buildTagRe('h3', `\\s*${cat}\\s*`, 'g')
-        let m
-        while ((m = re.exec(html)) !== null) {
+    for (let m of html.matchAll(buildTagRe('h3', '([^<]*)', 'g'))) {
+        let cat = decodeEntities(m[1]).trim()
+        if (cat) {
             positions.push({ cat, pos: m.index })
         }
     }
 
-    return positions.sort((a, b) => a.pos - b.pos)
+    return positions
 }
 
 
 //以下三者於解析得0筆時判斷是否確實沒有資料: 必要結構仍在且清單內無文章連結者才是;
 //必要結構不在者(站方對不存在之作者與主題回HTTP 200與空白內容)與清單內仍有文章連結者(寫法改變而解析不出)皆為抓取失敗
 let isAuthorColumnPage = (html) => {
-    let has = findAuthorCategories(html).length > 0 || hasElement(html, '[class*="thinktank-author-"]')
+    let has = hasElement(html, '[class*="thinktank-author-"]')
     return has && !hasElement(html, '.thinktank-author-article-list a[href^="/data/"]')
 }
 let isSearchPage = (html) => hasElement(html, 'div.search_list') && !hasElement(html, 'div.search_list a')

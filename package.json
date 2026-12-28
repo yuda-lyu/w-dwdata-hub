@@ -1,6 +1,6 @@
 {
   "name": "w-dwdata-hub",
-  "version": "1.0.100",
+  "version": "1.0.101",
   "description": "自公開來源抓取新聞、評論文章與台股資料之下載工具集",
   "main": "dist/w-dwdata-hub.umd.js",
   "dependencies": {

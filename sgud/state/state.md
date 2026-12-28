@@ -2,7 +2,7 @@
 
 本檔記當前已開發功能之最新狀態:各功能做到哪裡、對應之規則帳本條目與測試檔、已知缺口與待辦、最近一次驗證或發布之版本.規則帳本(`sgud/rule/rulebook.md`)為藍圖、本檔為現況,兩者比對即知尚未做到者.接續工作時先讀此檔;只記現況,不寫過程(過程寫入`sgud/exp/experience.md`).
 
-- 最近一次驗證:2026-12-29(dh1756,晚於 1.0.99),全套 433 passing／0 failing／2 pending(真 Chrome 2 案預設不執行,`npm test` 不啟動任何瀏覽器;上次含真 Chrome 全過為 2026-11-13;2026-12-29 另以 `CHROME_PATH` 指向 chrome-headless-shell 對本機假伺服器實跑 `fetchMops`,正常、標頭或本文遲未送達、先失敗後成功各情境皆如規則).行為改變見 README〈Breaking changes〉.
+- 最近一次驗證:2026-12-29(晚於 1.0.100),全套 438 passing／0 failing／2 pending(真 Chrome 2 案預設不執行,`npm test` 不啟動任何瀏覽器;上次含真 Chrome 全過為 2026-11-13;2026-12-29 另以 `CHROME_PATH` 指向 chrome-headless-shell 對本機假伺服器實跑 `fetchMops`,正常、標頭或本文遲未送達、先失敗後成功各情境皆如規則).行為改變見 README〈Breaking changes〉.
 - 日期處理:`dayjs` 不宣告(由 `wsemi` 提供),只 `toDatetimeUTC8` 直接引用.規則見帳本〈四、日期與時間處理〉(R-DWH-DT-01～04).
 - 瀏覽器啟動:經 `w-playwright`,本套件不再直接依賴 `playwright`／`playwright-core`.
 
@@ -14,14 +14,13 @@
 | `fetchRSS`、`fetchHackerNews`、`fetchAiNewsAggregator` | 完成(一般新聞;`fetchRSS` 之 curl 模式經 `w-fetch-web`);`time` 為 UTC+8,未帶時區之常見寫法視作台北時間 | R-DWH-DT-03 | `test/<函數名>.test.mjs` |
 | `fetchCnyes`、`fetchMoneydj`、`fetchStatementdog` | 完成(台股新聞);`fetchMoneydj` 有 `onPageDone`、`onPageFail` | R-DWH-FT-02～03 | 同上;`test/unit-moneydjCallbacks.test.mjs`、`test/unit-responseGuards.test.mjs` |
 | `fetchTwseStock`、`fetchTpexStock`、`fetchTwseMargin`、`fetchTpexMargin`、`fetchTwseT86`、`fetchTpex3insti`、`fetchTaifex`、`fetchTwDataHoliday` | 完成(台股資料) | R-DWH-FT-02 | 同上;`test/unit-responseGuards.test.mjs` |
-| `fetchAisixiang`、`fetchGuancha` | 完成(中文評論網站;`fetchGuancha` 經 `w-fetch-web` 之 curl;`fetchArticle` 之 `created` 為台北日期);失敗一律回 `status: 'error'`,`fetchGuancha` 缺頁列於 `failedPages` | R-DWH-DT-02、R-DWH-FT-01～03 | 同上;`test/unit-errorContract.test.mjs` |
+| `fetchAisixiang`、`fetchGuancha` | 完成(中文評論網站,2026-12-29 對真站核對網址與分類;`fetchGuancha` 經 `w-fetch-web` 之 curl;`fetchArticle` 之 `created` 為台北日期);失敗一律回 `status: 'error'`,`fetchGuancha` 缺頁列於 `failedPages` | R-DWH-DT-02、R-DWH-FT-01～03 | 同上;`test/unit-errorContract.test.mjs` |
 | 共用:`fetchWithRetry`、`getOptFetch`、`getStockCodes`、`yamlEscape`、`isYmd`、`toRocDate`、`toDatetimeUTC8`、`decodeEntities`、`htmlToMarkdown`、`stripHtml`、`extractDivContent`、`parseIntComma`、`safeFilename`、`maskUrl`、`hasElement` | 完成,不對外匯出 | R-DWH-IN-01～05、R-DWH-FT-05 | 同名 `test/<名>.test.mjs`、`test/WDwdataHub.test.mjs`(匯出清單)、`test/unit-optReading.test.mjs`、`test/unit-inputGuards.test.mjs`、`test/unit-textHandling.test.mjs`、`test/unit-fetchWithRetryPolicy.test.mjs`、`test/unit-fetchWithRetryOptions.test.mjs`、`test/unit-progressLog.test.mjs` |
 
 ## 已知缺口與待辦
 
 - `docs/dist/` 為上一版建置,於發布時由發布列自動重產,非待辦.
-- 觀察者網首頁之作者連結已改為 `/author/…` 形式,現行解析於真站得 0 位,故 `fetchGuancha` 之 `fetchAuthorsList` 與以 `name` 查作者於真站回 `status: 'error'`(`structure-mismatch`);以作者 `slug` 查者被轉回首頁,亦為 error.須另行改寫作者之網址規則(2026-12-28 真實樣本).
-- 愛思想作者頁之「未分类文章」分類不在現行分類清單,其文章併入前一分類之 `category`(2026-12-28 真實樣本).
+- `fetchGuancha.KNOWN_TOPICS` 為手工整理(2026-12-29 逐一對真站各取第 1 頁,40 筆皆有資料);站方停用或更名後,該主題回 `status: 'error'`,須依首頁之導覽與專題標籤重新整理(做法見 `sgud/exp/experience.md`〈站方整站改網址〉).
 - `fetchHackerNews`、`fetchAiNewsAggregator` 與 `fetchMoneydj` 之單頁,0 筆時不分辨沒有資料與結構改變(帳本 R-DWH-FT-02;缺真實樣本).
 - curl 層(`w-fetch-web`)之重試訊息印出完整網址,`useShowLog` 為 `true` 時可見(回饋 #10,待該套件處理).
 - 已知限制(詳帳本 R-DWH-DT-03):白名單外而未帶時區之罕見寫法仍依主機時區;`fetchAiNewsAggregator` 之外部時間格式未連外核實(若送無時區之 UTC 字串,`time` 少 8 小時);`fetchRSS` 之無時區 `pubDate` 由 `rss-parser` 依主機時區解讀;年份 0000～0099 之時間字串經 `toDatetimeUTC8` 對映為 19xx(原行為).

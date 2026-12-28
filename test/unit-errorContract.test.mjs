@@ -21,8 +21,8 @@ let axSearch = (s) => `<div class="search_list">${s}</div>`
 let axTips = '<div class="tips"><h2>大数据</h2></div>'
 
 //觀察者網
-let gcHome = `${pad}${['A', 'B', 'C', 'D', 'E'].map((v) => `<dl><dt>${v}</dt><dd><a href="/${v}San/list_1.shtml">${v}三</a></dd></dl>`).join('')}`
-let gcHomeNoAuthor = gcHome.replace(/list_1\.shtml/g, 'index')
+let gcHome = `${pad}${['A', 'B', 'C', 'D', 'E'].map((v) => `<dl><dt>${v}</dt><dd><a href="/author/${v}San">${v}三</a></dd></dl>`).join('')}`
+let gcHomeNoAuthor = gcHome.replace(/\/author\//g, '/index/')
 let gcList = (s) => `<ul class="column-list fix" data-total="300" data-page="1">${s}</ul>${pad}`
 let gcItem = (n) => `<li><a href="/xx/2026_08_07_${n}.shtml" title="t${n}">t${n}</a></li>`
 
@@ -138,13 +138,16 @@ describe('unit-fetchAisixiang與fetchGuancha之錯誤契約', function() {
             }
             routes['/zhuanti/301.html'] = '<div class="list_page"></div>'
             assert.equal((await calls.topicById()).status, 'success')
-            routes['/thinktank/zhangsan.html'] = '<h3>论文</h3>'
+            routes['/thinktank/zhangsan.html'] = axAuthorBox('<h3>论文</h3>')
             assert.equal((await calls.authorBySlug()).status, 'success')
+            //有標題而無作者頁區塊者(如站方之訊息頁)不當作0篇
+            routes['/thinktank/zhangsan.html'] = '<h3>页面不存在</h3>'
+            assert.deepEqual(await calls.authorBySlug().then((t) => [t.status, t.reason]), ['error', 'structure-mismatch'])
         })
 
         it('清單內仍有文章連結而解析得0筆者, 為解析失敗而非0篇', async function() {
             routes = {
-                '/thinktank/zhangsan.html': axAuthorBox('<h3>新分類</h3><div class="thinktank-author-article-list"><a href="/data/1.html">x</a></div>'),
+                '/thinktank/zhangsan.html': axAuthorBox('<h4>论文</h4><div class="thinktank-author-article-list"><a href="/data/1.html">x</a></div>'),
                 '/data/search': axSearch('<a class="n" href="/article/1">x</a>'),
                 '/zhuanti/301.html': `${axTips}<a class="n" href="/data/1.html">x</a>`,
             }
@@ -197,7 +200,7 @@ describe('unit-fetchAisixiang與fetchGuancha之錯誤契約', function() {
             routes = {
                 '/thinktank/': axAuthors,
                 '/zhuanti/': axTopics,
-                '/thinktank/zhangsan.html': '<h3>论文</h3>',
+                '/thinktank/zhangsan.html': axAuthorBox('<h3>论文</h3>'),
                 '/data/search': axSearch(''),
                 '/zhuanti/301.html': axTips,
             }
@@ -234,7 +237,6 @@ describe('unit-fetchAisixiang與fetchGuancha之錯誤契約', function() {
             routes = {
                 '/thinktank/': axAuthors,
                 '/zhuanti/': axTopics,
-                //分類於頁面之次序與本套件之分類清單不同
                 '/thinktank/zhangsan.html': '<h3>随笔</h3><a href="/data/1.html">甲</a><h3>论文</h3><a href="/data/2.html">乙</a><h3>时评</h3><a href="/data/3.html">丙</a>',
                 '/data/search': axSearch('<a href="/data/4.html" title="李四：丁">x</a>'),
                 '/zhuanti/301.html?page=1': `${axTips}<a href="/data/5.html">王五：戊</a>${two}`,
@@ -262,11 +264,20 @@ describe('unit-fetchAisixiang與fetchGuancha之錯誤契約', function() {
             }
         })
 
+        it('作者頁之文章分類取自頁內h3標題之文字, 不限定清單, 空白標題略過', async function() {
+            let a = (n) => `<a href="/data/${n}.html">t${n}</a>`
+            routes = {
+                '/thinktank/zhangsan.html': `<h3>论文</h3>${a(1)}<h3 class="k"> 译作\n</h3>${a(2)}${a(3)}<h3>诗歌 &amp;amp; 散文</h3>${a(4)}<h3> </h3>${a(5)}<h3>书信</h3><h3>未分类文章</h3>${a(6)}`,
+            }
+            let t = await calls.authorBySlug()
+            assert.deepEqual(t.items.map((v) => [v.aid, v.category]), [['1', '论文'], ['2', '译作'], ['3', '译作'], ['4', '诗歌 &amp; 散文'], ['5', '诗歌 &amp; 散文'], ['6', '未分类文章']])
+        })
+
         it('查詢成功而0筆者之完整結果: 另帶message, 查無作者或主題者帶清單筆數而不帶resolved', async function() {
             routes = {
                 '/thinktank/': axAuthors,
                 '/zhuanti/': axTopics,
-                '/thinktank/zhangsan.html': '<h3>论文</h3>',
+                '/thinktank/zhangsan.html': axAuthorBox('<h3>论文</h3>'),
                 '/data/search': axSearch(''),
                 '/zhuanti/301.html': axTips,
             }
@@ -311,7 +322,7 @@ describe('unit-fetchAisixiang與fetchGuancha之錯誤契約', function() {
             routes = {
                 '/thinktank/': axAuthors,
                 '/zhuanti/': axTopics,
-                '/thinktank/zhangsan.html': '<h3>论文</h3>',
+                '/thinktank/zhangsan.html': axAuthorBox('<h3>论文</h3>'),
                 '/zhuanti/301.html?page=1': page(1),
                 '/zhuanti/301.html?page=2': page(1),
             }
@@ -361,10 +372,10 @@ describe('unit-fetchAisixiang與fetchGuancha之錯誤契約', function() {
         it('各公開函數於抓取失敗時一律回status為error, 不reject', async function() {
             let e = { status: 'error', site: 'guancha' }
             let f = { reason: 'http-error', error: 'HTTP 404' }
-            let resolved = (name) => ({ slug: 'ASan', url: svr.url('/ASan'), name })
+            let resolved = (dir) => ({ slug: 'ASan', url: svr.url(`${dir}/ASan`), name: '' })
             assert.deepEqual(pick(await gc.fetchAuthorsList(gcOpt)), { ...e, mode: 'authors', ...f })
             assert.deepEqual(pick(await gc.fetchAuthorArticles({ ...gcOpt, name: 'A三' })), { ...e, mode: 'author', query: 'A三', ...f })
-            assert.deepEqual(pick(await gc.fetchAuthorArticles({ ...gcOpt, slug: 'ASan' })), { ...e, mode: 'author', query: 'ASan', resolved: resolved(''), ...f })
+            assert.deepEqual(pick(await gc.fetchAuthorArticles({ ...gcOpt, slug: 'ASan' })), { ...e, mode: 'author', query: 'ASan', resolved: resolved('/author'), ...f })
             assert.deepEqual(pick(await gc.fetchTopicArticles({ ...gcOpt, slug: 'ASan' })), { ...e, mode: 'topic', query: 'ASan', resolved: resolved(''), ...f })
         })
 
@@ -378,13 +389,13 @@ describe('unit-fetchAisixiang與fetchGuancha之錯誤契約', function() {
         })
 
         it('第1頁0筆時, 清單區塊仍在者為success且count為0, 不在者為error', async function() {
-            for (let html of [gcList(''), `<ul class="list-wrap"></ul>${pad}`]) {
-                routes = { '/ASan/list_1.shtml': html }
+            for (let html of [gcList(''), `<ul class="list-wrap"></ul>${pad}`, `<ul class="auther-column-list fix"></ul>${pad}`]) {
+                routes = { '/author/ASan/1': html }
                 let t = await gc.fetchAuthorArticles({ ...gcOpt, slug: 'ASan' })
                 assert.deepEqual([t.status, t.count, t.items, 'failedPages' in t], ['success', 0, [], false])
             }
-            for (let html of [pad, gcList('<li><a href="/article/1">x</a></li>'), `<ul class="list-wrap"><li><a href="/article/1">x</a></li></ul>${pad}`]) {
-                routes = { '/ASan/list_1.shtml': html }
+            for (let html of [pad, gcList('<li><a href="/article/1">x</a></li>'), `<ul class="list-wrap"><li><a href="/article/1">x</a></li></ul>${pad}`, `<ul class="auther-column-list fix"><li><a href="/article/1">x</a></li></ul>${pad}`]) {
+                routes = { '/ASan/list_1.shtml': html, '/author/ASan/1': html }
                 for (let f of [gc.fetchAuthorArticles, gc.fetchTopicArticles]) {
                     let t = await f({ ...gcOpt, slug: 'ASan' })
                     assert.deepEqual([t.status, t.reason, t.error], ['error', 'structure-mismatch', '頁面缺少可解析之文章清單，可能網站改版'])
@@ -392,8 +403,8 @@ describe('unit-fetchAisixiang與fetchGuancha之錯誤契約', function() {
             }
         })
 
-        //list, 以頁碼對應內容之列表頁路由
-        let list = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [`/ASan/list_${k}.shtml`, v]))
+        //list, 以頁碼對應內容之列表頁路由, 主題與作者之路徑各一
+        let list = (o) => Object.fromEntries(Object.entries(o).flatMap(([k, v]) => [[`/ASan/list_${k}.shtml`, v], [`/author/ASan/${k}`, v]]))
         let go = async (o, opt = {}, f = gc.fetchTopicArticles) => {
             routes = list(o)
             let n0 = svr.paths.length
@@ -487,10 +498,10 @@ describe('unit-fetchAisixiang與fetchGuancha之錯誤契約', function() {
             routes = { '/': gcHome, ...list({ 1: gcList(gcItem(1)), 2: status(500), 3: gcList(gcItem(3)) }), '/CaiJing/list_1.shtml': gcList(gcItem(5)) }
             let o = { ...gcOpt, maxPages: 3 }
             let e = { status: 'success', site: 'guancha' }
-            let resolved = (name, pages_fetched, slug = 'ASan') => ({ slug, url: svr.url(`/${slug}`), name, pages_fetched })
+            let resolved = (name, pages_fetched, slug = 'ASan', dir = '') => ({ slug, url: svr.url(`${dir}/${slug}`), name, pages_fetched })
             let two = { count: 2, items: [art(1), art(3)], failedPages: [2] }
-            assert.deepEqual(pick(await gc.fetchAuthorArticles({ ...o, name: 'A三' })), { ...e, mode: 'author', query: 'A三', resolved: resolved('A三', 2), ...two })
-            assert.deepEqual(pick(await gc.fetchAuthorArticles({ ...o, slug: 'ASan' })), { ...e, mode: 'author', query: 'ASan', resolved: resolved('', 2), ...two })
+            assert.deepEqual(pick(await gc.fetchAuthorArticles({ ...o, name: 'A三' })), { ...e, mode: 'author', query: 'A三', resolved: resolved('A三', 2, 'ASan', '/author'), ...two })
+            assert.deepEqual(pick(await gc.fetchAuthorArticles({ ...o, slug: 'ASan' })), { ...e, mode: 'author', query: 'ASan', resolved: resolved('', 2, 'ASan', '/author'), ...two })
             assert.deepEqual(pick(await gc.fetchTopicArticles({ ...o, slug: 'ASan' })), { ...e, mode: 'topic', query: 'ASan', resolved: resolved('', 2), ...two })
             assert.deepEqual(pick(await gc.fetchTopicArticles({ ...o, name: '财经' })), { ...e, mode: 'topic', query: '财经', resolved: resolved('财经', 1, 'CaiJing'), count: 1, items: [art(5)] })
             let { message: m1, ...r1 } = pick(await gc.fetchAuthorArticles({ ...o, name: '無' }))

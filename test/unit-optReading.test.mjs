@@ -757,7 +757,7 @@ describe('unit-optReading', function() {
             //guancha之baseUrl於抓單篇時只作Referer, 實際請求為url所指之本機
             ['fetchGuancha', (o) => guanchaArticle({ ...o, url: svr.url('/json/ok'), baseUrl: n, maxRetries: s, timeout: 2147483648, useShowLog: s, pageDelayMs: s, maxPages: 4294967296 }), [
                 w('fetchGuancha', 'baseUrl', KIND.str, 'https://www.guancha.cn'),
-                w('fetchGuancha', 'maxPages', KIND.pos, '50'),
+                w('fetchGuancha', 'maxPages', KIND.pos, '150'),
                 w('fetchGuancha', 'maxRetries', KIND.count, '5'),
                 w('fetchGuancha', 'pageDelayMs', KIND.timer0, '1000'),
                 w('fetchGuancha', 'timeout', KIND.timer, 'null'),
