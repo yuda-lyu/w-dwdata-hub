@@ -1,9 +1,12 @@
 import wpw from 'w-playwright'
 import get from 'lodash-es/get.js'
 import isbol from 'wsemi/src/isbol.mjs'
+import isstr from 'wsemi/src/isstr.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
-import delay from 'wsemi/src/delay.mjs'
+import pmRetry from 'wsemi/src/pmRetry.mjs'
+import pmTimeout from 'wsemi/src/pmTimeout.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
+import { maskUrlInText } from './maskUrl.mjs'
 
 
 //公開資訊觀測站重大訊息頁與其查詢API
@@ -17,6 +20,16 @@ let DEFAULT_BASE_DELAY_MS = 5000
 let DEFAULT_MAX_DELAY_MS = 30000
 let LAUNCH_TIMEOUT_MS = 360000
 let GOTO_TIMEOUT_MS = 60000
+let DEFAULT_TIMEOUT_MS = 30000
+
+//node端對頁內查詢之保護時限為頁內時限加此值: 頁面正常時由頁內時限先到期, 頁面本身無回應時才由node端判為逾時
+let PAGE_GUARD_MS = 10000
+
+//關閉瀏覽器之時限
+let CLOSE_TIMEOUT_MS = 30000
+
+//計時器毫秒上限
+let MAX_TIMER_MS = 2147483647
 
 //啟動瀏覽器之重試次數上限, 與maxRetries取小者(maxRetries仍用於頁面導航與查詢):
 //Chromium系瀏覽器每啟動一個新的根行程即可能替目前Windows使用者呼叫一次LogonUser(錯誤密碼+1, 10分鐘內10次即鎖帳號),
@@ -29,12 +42,20 @@ let RETRYABLE_LAUNCH_CODES = ['E_LAUNCH', 'E_LAUNCH_TIMEOUT']
 
 
 //目標市場別, marketKind為API查詢參數
-let MARKET_KINDS = [
+let KINDS = [
     { name: '上市', marketKind: 'sii' },
     { name: '上櫃', marketKind: 'otc' },
     { name: '興櫃', marketKind: 'rotc' },
     { name: '公開發行', marketKind: 'pub' },
 ]
+
+
+//MARKET_KINDS, 匯出者為副本, 使用端改寫不影響本模組之查詢
+let MARKET_KINDS = KINDS.map((v) => ({ ...v }))
+
+
+//getDelayMs, 第n次重試前之等待毫秒(線性退避)
+let getDelayMs = (n, cfg) => Math.min(cfg.baseDelayMs * n, cfg.maxDelayMs)
 
 
 /**
@@ -87,9 +108,11 @@ async function launchBrowser(cfg) {
         }
     }
 
-    for (let attempt = 1; attempt <= maxLaunchRetries + 1; attempt++) {
-        try {
-            return await wpw.launchChromium({
+    let attempts = 0
+    try {
+        return await pmRetry(() => {
+            attempts++
+            return wpw.launchChromium({
                 headless: true,
                 //設定環境變數CHROME_PATH則用該路徑啟動瀏覽器
                 //未設定時為undefined, w-playwright視為未給executablePath, 改走channel為'chrome', 行為不變
@@ -99,24 +122,82 @@ async function launchBrowser(cfg) {
                 timeout: LAUNCH_TIMEOUT_MS,
                 ...(funLog && { funLog }),
             })
-        }
-        catch (err) {
-            let attemptsLeft = maxLaunchRetries + 1 - attempt
-            if (!RETRYABLE_LAUNCH_CODES.includes(err.code) || attemptsLeft <= 0) {
-                let e = new Error(`瀏覽器啟動失敗（已重試 ${attempt - 1} 次）: ${err.message}`)
-                if (typeof err.code === 'string') {
-                    e.code = err.code
+        }, {
+            maxAttempts: maxLaunchRetries + 1,
+            delayMs: (n) => getDelayMs(n, cfg),
+            shouldRetry: (r) => r.status === 'rejected' && RETRYABLE_LAUNCH_CODES.includes(r.reason.code),
+            onRetry: (r, n, ms) => {
+                if (cfg.useShowLog) {
+                    console.warn(`[browser.launch][Retry ${n}/${maxLaunchRetries}] ${r.reason.message} — 等待 ${ms / 1000}s 後重試...`)
                 }
-                throw e
-            }
-            let ms = Math.min(cfg.baseDelayMs * attempt, cfg.maxDelayMs)
-            if (cfg.useShowLog) {
-                console.warn(`[browser.launch][Retry ${attempt}/${maxLaunchRetries}] ${err.message} — 等待 ${ms / 1000}s 後重試...`)
-            }
-            await delay(ms)
+            },
+        })
+    }
+    catch (err) {
+        let e = new Error(`瀏覽器啟動失敗（已重試 ${attempts - 1} 次）: ${err.message}`)
+        if (isstr(err.code)) {
+            e.code = err.code
         }
+        throw e
     }
 
+}
+
+
+/**
+ * 於MOPS頁面內執行之單次查詢
+ *
+ * 本函數會被序列化後於瀏覽器頁面內執行, 不得引用模組層之變數或函數;
+ * 請求與讀取回應內容合計逾t.timeout毫秒即中止, 視為暫時性失敗
+ *
+ * @param {Object} t 輸入查詢物件，內含url、payload與timeout
+ * @returns {Promise} 回傳Promise，resolve回傳{json,raw}或{error,retryable}
+ */
+async function queryInPage(t) {
+
+    let ac = new AbortController()
+    let idTimer = setTimeout(() => {
+        ac.abort()
+    }, t.timeout)
+
+    try {
+
+        let response = await fetch(t.url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(t.payload),
+            signal: ac.signal,
+        })
+        if (response.status >= 500 || response.status === 403 || response.status === 429) {
+            return { error: `HTTP ${response.status}`, retryable: true }
+        }
+
+        let text = await response.text()
+        try {
+
+            let json = JSON.parse(text)
+
+            //驗證MOPS application-level狀態碼(HTTP 200不代表查詢成功)
+            //實測契約: code=200「查詢成功」、code=406「查無相符資料」(正常空結果)、其餘(如500)為application-level錯誤
+            let code = json && json.code
+            if (code !== 200 && code !== 406) {
+                //非成功且非「查無資料」→ application-level錯誤, 帶原始回應供除錯, 屬非暫時性故不重試
+                return { error: `MOPS code ${code}: ${(json && json.message) || ''}`, json, raw: text.substring(0, 500), retryable: false }
+            }
+
+            return { json, raw: text.substring(0, 500) }
+        }
+        catch (e) {
+            return { error: 'Parse Error', raw: text, retryable: false }
+        }
+
+    }
+    catch (err) {
+        return { error: ac.signal.aborted ? 'timeout' : err.toString(), retryable: true }
+    }
+    finally {
+        clearTimeout(idTimer)
+    }
 }
 
 
@@ -124,7 +205,8 @@ async function launchBrowser(cfg) {
  * 於瀏覽器頁面內以fetch呼叫MOPS查詢API並自動重試
  *
  * 需於MOPS頁面context內發送請求(同源且帶站方cookie), 故採page.evaluate而非node端直接請求;
- * 重試條件為HTTP 5xx、403、429或網路錯誤, application-level錯誤(如MOPS code 500)屬非暫時性故不重試
+ * 重試條件為HTTP 5xx、403、429、逾時或網路錯誤, application-level錯誤(如MOPS code 500)屬非暫時性故不重試;
+ * 頁面內以cfg.timeout為時限, 頁面本身無回應時由node端以較長之保護時限視為逾時
  *
  * @param {Object} page 輸入playwright之page物件
  * @param {Object} target 輸入目標物件，內含name、marketKind、url與payload
@@ -133,65 +215,32 @@ async function launchBrowser(cfg) {
  */
 async function fetchTargetWithRetry(page, target, cfg) {
 
-    let data = null
-    for (let attempt = 1; attempt <= cfg.maxRetries + 1; attempt++) {
+    //guardMs, node端保護時限
+    let guardMs = Math.min(cfg.timeout + PAGE_GUARD_MS, MAX_TIMER_MS)
 
-        data = await page.evaluate(async (t) => {
-            try {
-
-                let response = await fetch(t.url, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(t.payload),
-                })
-                if (response.status >= 500 || response.status === 403 || response.status === 429) {
-                    return { error: `HTTP ${response.status}`, retryable: true }
-                }
-
-                let text = await response.text()
-                try {
-
-                    let json = JSON.parse(text)
-
-                    //驗證MOPS application-level狀態碼(HTTP 200不代表查詢成功)
-                    //實測契約: code=200「查詢成功」、code=406「查無相符資料」(正常空結果)、其餘(如500)為application-level錯誤
-                    let code = json && json.code
-                    if (code !== 200 && code !== 406) {
-                        //非成功且非「查無資料」→ application-level錯誤, 帶原始回應供除錯, 屬非暫時性故不重試
-                        return { error: `MOPS code ${code}: ${(json && json.message) || ''}`, json, raw: text.substring(0, 500), retryable: false }
-                    }
-
-                    return { json, raw: text.substring(0, 500) }
-                }
-                catch (e) {
-                    return { error: 'Parse Error', raw: text, retryable: false }
-                }
-
+    let query = async () => {
+        try {
+            return await pmTimeout(page.evaluate(queryInPage, { ...target, timeout: cfg.timeout }), guardMs)
+        }
+        catch (err) {
+            if (get(err, 'code') === 'TIMEOUT') {
+                return { error: 'timeout', retryable: true }
             }
-            catch (err) {
-                return { error: err.toString(), retryable: true }
-            }
-        }, target)
-
-        if (!data.error) {
-            return data
+            throw err
         }
-
-        let retryable = data.retryable !== false
-        let attemptsLeft = cfg.maxRetries + 1 - attempt
-        if (!retryable || attemptsLeft <= 0) {
-            return data //回傳錯誤結果, 由呼叫方處理
-        }
-
-        let ms = Math.min(cfg.baseDelayMs * attempt, cfg.maxDelayMs)
-        if (cfg.useShowLog) {
-            console.warn(`[${target.name}][Retry ${attempt}/${cfg.maxRetries}] ${data.error} — 等待 ${ms / 1000}s 後重試...`)
-        }
-        await delay(ms)
-
     }
 
-    return data
+    //重試耗盡或不可重試時回傳最後之錯誤結果, 由呼叫方處理
+    return pmRetry(query, {
+        maxAttempts: cfg.maxRetries + 1,
+        delayMs: (n) => getDelayMs(n, cfg),
+        shouldRetry: (r) => r.status === 'fulfilled' && !!r.value.error && r.value.retryable !== false,
+        onRetry: (r, n, ms) => {
+            if (cfg.useShowLog) {
+                console.warn(`[${target.name}][Retry ${n}/${cfg.maxRetries}] ${maskUrlInText(r.value.error)} — 等待 ${ms / 1000}s 後重試...`)
+            }
+        },
+    })
 }
 
 
@@ -207,6 +256,7 @@ async function fetchTargetWithRetry(page, target, cfg) {
  * @param {String} [opt.pageUrl='https://mops.twse.com.tw/mops/#/web/t146sb10'] 輸入MOPS重大訊息頁網址字串，供測試或改指向鏡像時覆寫
  * @param {String} [opt.apiUrl='https://mops.twse.com.tw/mops/api/t146sb10'] 輸入MOPS查詢API網址字串，供測試或改指向鏡像時覆寫
  * @param {Integer} [opt.maxRetries=10] 輸入最大重試次數整數，含初始共執行maxRetries+1次，預設10；啟動瀏覽器之重試次數另以2為上限(即最多啟動3次)，且僅啟動失敗或逾時才重試
+ * @param {Integer} [opt.timeout=30000] 輸入單次查詢之逾時毫秒整數，須為1至2147483647，到期視為暫時性失敗而依maxRetries重試，預設30000；不影響瀏覽器啟動與頁面導航之時限
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
  * @returns {Promise} 回傳Promise，resolve回傳結果物件{results,hasError}，results各筆為{market,marketKind,data,error,timestamp}，瀏覽器啟動失敗時reject回傳錯誤物件，其code為w-playwright之錯誤碼(如E_LAUNCH、E_LOGON_GUARD)
  * @example
@@ -238,19 +288,23 @@ async function fetchMops(opt = {}) {
     //maxRetries
     let maxRetries = rd.int('maxRetries', DEFAULT_MAX_RETRIES, { use: 'count' }, 'an integer from 0 to 4294967295')
 
+    //timeout, 單次查詢之時限
+    let timeout = rd.int('timeout', DEFAULT_TIMEOUT_MS, { use: 'timer', min: 1 }, 'an integer from 1 to 2147483647')
+
     //useShowLog
     let useShowLog = rd('useShowLog', true, isbol, 'a boolean', 'true')
 
     //cfg
     let cfg = {
         maxRetries,
+        timeout,
         baseDelayMs: DEFAULT_BASE_DELAY_MS,
         maxDelayMs: DEFAULT_MAX_DELAY_MS,
         useShowLog,
     }
 
     //targets
-    let targets = MARKET_KINDS.map((v) => {
+    let targets = KINDS.map((v) => {
         return {
             name: v.name,
             marketKind: v.marketKind,
@@ -274,29 +328,22 @@ async function fetchMops(opt = {}) {
         if (useShowLog) {
             console.log('前往 MOPS 重大訊息頁面 (t146sb10)...')
         }
-        for (let attempt = 1; attempt <= maxRetries + 1; attempt++) {
-            try {
-                await page.goto(pageUrl, { waitUntil: 'networkidle', timeout: GOTO_TIMEOUT_MS })
-                break
-            }
-            catch (err) {
-                let attemptsLeft = maxRetries + 1 - attempt
-                if (attemptsLeft <= 0) {
-                    throw err
-                }
-                let ms = Math.min(DEFAULT_BASE_DELAY_MS * attempt, DEFAULT_MAX_DELAY_MS)
+        await pmRetry(() => page.goto(pageUrl, { waitUntil: 'networkidle', timeout: GOTO_TIMEOUT_MS }), {
+            maxAttempts: maxRetries + 1,
+            delayMs: (n) => getDelayMs(n, cfg),
+            shouldRetry: (r) => r.status === 'rejected',
+            onRetry: (r, n, ms) => {
                 if (useShowLog) {
-                    console.warn(`[page.goto][Retry ${attempt}/${maxRetries}] ${err.message} — 等待 ${ms / 1000}s 後重試...`)
+                    console.warn(`[page.goto][Retry ${n}/${maxRetries}] ${maskUrlInText(r.reason.message)} — 等待 ${ms / 1000}s 後重試...`)
                 }
-                await delay(ms)
-            }
-        }
+            },
+        })
 
         await page.waitForTimeout(2000)
 
         //results
         let results = []
-        for (let target of targets) {
+        for (let [i, target] of targets.entries()) {
 
             if (useShowLog) {
                 console.log(`正在抓取 [${target.name}] 資料...`)
@@ -312,7 +359,10 @@ async function fetchMops(opt = {}) {
                 timestamp: new Date().toISOString(),
             })
 
-            await page.waitForTimeout(1000)
+            //查詢間隔, 最後一個市場別之後不再等待
+            if (i < targets.length - 1) {
+                await page.waitForTimeout(1000)
+            }
         }
 
         if (useShowLog) {
@@ -331,7 +381,15 @@ async function fetchMops(opt = {}) {
 
     }
     finally {
-        await browser.close()
+        //關閉失敗或逾時不取代已取得之結果, 亦不取代原錯誤
+        try {
+            await pmTimeout(browser.close(), CLOSE_TIMEOUT_MS)
+        }
+        catch (err) {
+            if (useShowLog) {
+                console.warn(`[browser.close] 關閉瀏覽器失敗：${get(err, 'message')}`)
+            }
+        }
     }
 }
 

@@ -201,7 +201,13 @@ describe('fetchGuancha', function() {
         await fetchTitleArticles(undefined, optFast).catch((err) => r.push(err.message))
         await fetchTopicArticles(optFast).catch((err) => r.push(err.message))
         await fetchArticle(optFast).catch((err) => r.push(err.message))
-        let rr = ['需要 name 或 slug', '需要 keyword', '需要 keyword', '需要 name 或 slug', '需要 url']
+        let rr = [
+            'invalid opt.name: must be a non-empty string when opt.slug is not given',
+            'invalid keyword: must be a non-empty string',
+            'invalid keyword: must be a non-empty string',
+            'invalid opt.name: must be a non-empty string when opt.slug is not given',
+            'invalid opt.url: must be a non-empty string',
+        ]
         assert.strict.deepEqual(r, rr)
     })
 

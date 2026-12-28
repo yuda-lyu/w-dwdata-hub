@@ -216,16 +216,11 @@ describe('fetchAisixiang', function() {
         assert.strict.deepEqual(r, rr)
     })
 
-    it('fetchArticle解析失敗時reject', async function() {
-        let r = null
-        await fetchArticle({ ...optFast, aid: '999999' })
-            .then(() => {
-                r = 'resolved'
-            })
-            .catch((err) => {
-                r = err.message.startsWith('解析失敗')
-            })
-        let rr = true
+    it('fetchArticle解析失敗時回status為error', async function() {
+        //README〈Error contract〉: 抓取或解析失敗時本模組回{status:'error',...}, 不reject
+        let t = await fetchArticle({ ...optFast, aid: '999999' })
+        let r = [t.status, t.site, t.mode, t.url, t.reason, t.error]
+        let rr = ['error', 'aisixiang', 'fetch', svr.url('/data/999999.html'), 'structure-mismatch', '解析失敗：title=true, content=false']
         assert.strict.deepEqual(r, rr)
     })
 
@@ -236,7 +231,13 @@ describe('fetchAisixiang', function() {
         await fetchTitleArticles(undefined, optFast).catch((err) => r.push(err.message))
         await fetchTopicArticles(optFast).catch((err) => r.push(err.message))
         await fetchArticle(optFast).catch((err) => r.push(err.message))
-        let rr = ['需要 name 或 slug', '需要 keyword', '需要 keyword', '需要 keyword 或 id', '需要 aid 或 url']
+        let rr = [
+            'invalid opt.name: must be a non-empty string when opt.slug is not given',
+            'invalid keyword: must be a non-empty string',
+            'invalid keyword: must be a non-empty string',
+            'invalid opt.keyword: must be a non-empty string when opt.id is not given',
+            'invalid opt.aid: must be a string of digits when opt.url is not given',
+        ]
         assert.strict.deepEqual(r, rr)
     })
 

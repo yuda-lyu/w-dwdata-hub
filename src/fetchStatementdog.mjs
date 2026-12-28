@@ -3,6 +3,7 @@ import isestr from 'wsemi/src/isestr.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
 import fetchWithRetry from './fetchWithRetry.mjs'
 import getOptFetch from './getOptFetch.mjs'
+import maskUrl from './maskUrl.mjs'
 
 
 //財報狗最新新聞頁
@@ -76,7 +77,7 @@ async function fetchStatementdog(opt = {}) {
     let useShowLog = optFetch.useShowLog
 
     if (useShowLog) {
-        console.log(`Fetching ${url}...`)
+        console.log(`Fetching ${maskUrl(url)}...`)
     }
 
     //html

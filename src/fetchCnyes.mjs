@@ -1,6 +1,5 @@
 import get from 'lodash-es/get.js'
 import isestr from 'wsemi/src/isestr.mjs'
-import isearr from 'wsemi/src/isearr.mjs'
 import delay from 'wsemi/src/delay.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
 import fetchWithRetry from './fetchWithRetry.mjs'
@@ -120,7 +119,10 @@ async function fetchCnyes(opt = {}) {
 
         //items
         let items = get(data, 'items.data')
-        if (!isearr(items)) {
+        if (!Array.isArray(items)) {
+            throw new Error('鉅亨網回應缺少 items.data 陣列，可能 API 格式變更')
+        }
+        if (items.length === 0) {
             if (useShowLog) {
                 console.log('No more items found.')
             }
@@ -133,7 +135,10 @@ async function fetchCnyes(opt = {}) {
         }
         page++
 
-        await delay(pageDelayMs)
+        //已達目標筆數者不再等待
+        if (allItems.length < targetTotal) {
+            await delay(pageDelayMs)
+        }
 
     }
 

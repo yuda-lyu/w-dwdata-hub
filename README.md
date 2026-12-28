@@ -29,9 +29,9 @@ A download data hub.
 | WDwdataHub.fetchHackerNews | [limit], [opt], [opt.apiBase], [opt.timeout], [opt.maxRetries], [opt.baseDelayMs], [opt.maxDelayMs], [opt.useShowLog] | 抓取Hacker News最新文章 |
 | WDwdataHub.fetchAiNewsAggregator | [opt], [opt.url], [opt.timeout], [opt.maxRetries], [opt.baseDelayMs], [opt.maxDelayMs], [opt.useShowLog] | 抓取AI News Aggregator新聞 |
 | WDwdataHub.fetchCnyes | [opt], [opt.url], [opt.targetTotal], [opt.pageLimit], [opt.daysBack], [opt.pageDelayMs], [opt.timeout], [opt.maxRetries], [opt.baseDelayMs], [opt.maxDelayMs], [opt.useShowLog] | 抓取鉅亨網台股新聞 |
-| WDwdataHub.fetchMoneydj | [opt], [opt.baseUrl], [opt.totalPages], [opt.timeout], [opt.maxRetries], [opt.baseDelayMs], [opt.maxDelayMs], [opt.pageDelayMs], [opt.onPageDone], [opt.useShowLog] | 抓取MoneyDJ台股新聞 |
+| WDwdataHub.fetchMoneydj | [opt], [opt.baseUrl], [opt.totalPages], [opt.timeout], [opt.maxRetries], [opt.baseDelayMs], [opt.maxDelayMs], [opt.pageDelayMs], [opt.onPageDone], [opt.onPageFail], [opt.useShowLog] | 抓取MoneyDJ台股新聞 |
 | WDwdataHub.fetchStatementdog | [opt], [opt.url], [opt.timeout], [opt.maxRetries], [opt.baseDelayMs], [opt.maxDelayMs], [opt.useShowLog] | 抓取財報狗最新新聞 |
-| WDwdataHub.fetchMops | [opt], [opt.pageUrl], [opt.apiUrl], [opt.maxRetries], [opt.useShowLog] | 抓取公開資訊觀測站(MOPS)今日重大訊息 |
+| WDwdataHub.fetchMops | [opt], [opt.pageUrl], [opt.apiUrl], [opt.maxRetries], [opt.timeout], [opt.useShowLog] | 抓取公開資訊觀測站(MOPS)今日重大訊息 |
 | WDwdataHub.fetchTwseStock | dateStr, [stockCode], [opt], [opt.baseUrl], [opt.timeout], [opt.maxRetries], [opt.baseDelayMs], [opt.maxDelayMs], [opt.useShowLog] | 抓取證交所(TWSE)上市股價 |
 | WDwdataHub.fetchTpexStock | dateStr, [stockCodes], [opt], [opt.baseUrl], [opt.timeout], [opt.maxRetries], [opt.baseDelayMs], [opt.maxDelayMs], [opt.useShowLog] | 抓取櫃買中心(TPEX)上櫃股價 |
 | WDwdataHub.fetchTwseMargin | dateStr, [stockCodes], [opt], [opt.baseUrl], [opt.timeout], [opt.maxRetries], [opt.baseDelayMs], [opt.maxDelayMs], [opt.useShowLog] | 抓取證交所(TWSE)上市融資融券 |
@@ -171,7 +171,7 @@ let test = async () => {
     //查無資料時回status為success且count為0, 抓取失敗才回status為error, 兩者可明確區分
     let r12 = await wi.fetchGuancha.fetchAuthorArticles({ name: '不存在的作者XYZ', useShowLog: false })
     console.log('guancha:', r12.status, r12.count, r12.message)
-    // => guancha: success 0 "不存在的作者XYZ" 不在觀察者網作者索引中（共 641 位）。尚無此作者文章。提醒：本函數不轉繁簡，呼叫端負責用站方登錄字形（簡體）。
+    // => guancha: success 0 此名稱不在觀察者網作者索引中，尚無此作者文章。提醒：本函數不轉繁簡，呼叫端負責用站方登錄字形（簡體）。
 
 }
 await test()
@@ -189,10 +189,12 @@ await test()
 | `maxRetries` | Integer | 依函數而異 | 最大重試次數，含初始共執行`maxRetries+1`次 |
 | `baseDelayMs` | Integer | 依函數而異 | 重試之線性退避基礎毫秒 |
 | `maxDelayMs` | Integer | 依函數而異 | 重試之線性退避上限毫秒 |
-| `useShowLog` | Boolean | `true` | 是否顯示過程與重試訊息 |
+| `useShowLog` | Boolean | `true` | 是否顯示過程與重試訊息，為`false`時底層之curl抓取亦不印 |
 | `baseUrl`／`url`／`apiBase` | String | 官方網址 | 來源網址，供測試或改指向鏡像時覆寫 |
 
 重試條件為HTTP 5xx與429及網路層錯誤（含逾時）；HTTP 4xx（429除外）預設不重試，僅部份函數另納入403或404（例如鉅亨網、財報狗、MoneyDJ納入403，RSS納入404）。
+
+過程與重試訊息內之網址只印通訊協定（如`https://***`），指定個股者只印檔數，不印代號。
 
 #### Options for fetchRSS:
 `fetchRSS`另有專屬選項：
@@ -203,6 +205,29 @@ await test()
 | `withContent` | Boolean | `false` | `true`時各項目附加`content`欄，依`content:encoded`→`content`→`summary`→`description`優先序取feed內嵌全文，並去除HTML標籤與實體、保留段落換行 |
 
 curl模式之重試退避由`w-fetch-web`內建（3至15秒線性），`baseDelayMs`／`maxDelayMs`／404重試於curl模式不生效；極短之feed（小於100字元）會被curl模式判為`empty-response`；公開網址轉址至內網或保留位址者不取回，以`reason`為`internal-address`之錯誤reject（給定之網址本身在內網者不設限）。
+
+#### Options for fetchMops:
+| key | type | default | description |
+| --- | --- | --- | --- |
+| `timeout` | Integer | `30000` | 單次市場別查詢之時限毫秒，涵蓋送出請求至讀完回應；到期即中止該請求，視為暫時性失敗而依`maxRetries`重試，用盡後該市場別之`error`為`'timeout'`、`hasError`為`true`，其餘市場別照抓。不影響瀏覽器啟動與頁面導航之時限 |
+
+頁面本身無回應而無法自行中止時，另以`timeout`加10秒為限，處置相同。關閉瀏覽器失敗或逾30秒者，不影響已取得之結果或原錯誤，僅於`useShowLog`為`true`時以`console.warn`印出。
+
+#### Options for fetchMoneydj:
+| key | type | default | description |
+| --- | --- | --- | --- |
+| `totalPages` | Integer | `50` | 抓取頁數 |
+| `onPageDone` | Function | — | 每頁完成時呼叫`onPageDone(page, itemCount, totalPages)` |
+| `onPageFail` | Function | — | 單頁抓取失敗（重試用盡）而被跳過時呼叫`onPageFail(page, err)`，該頁不另呼叫`onPageDone`；未給時只跳過該頁 |
+
+兩回呼之處置相同：回傳Promise（或thenable）者等待其完成才續抓；同步拋錯或回傳之Promise被拒者，整個呼叫以該錯誤`reject`，不再續抓。要在缺頁時中止整個抓取，於`onPageFail`內拋出`err`即可。
+
+#### Failed pages of fetchGuancha:
+`fetchGuancha.fetchAuthorArticles`與`fetchGuancha.fetchTopicArticles`翻頁時：
+- 第1頁失敗者，整體為`{status:'error',...}`。
+- 第2頁以後，只有確認沒有更多頁（HTTP 404、站方轉回首頁、清單區塊仍在而0筆，或該頁無新項目）才視為到底。其他失敗（重試用盡、頁面缺少清單區塊）不視為到底：該頁頁碼記入結果之`failedPages`並續抓下一頁，`status`仍為`'success'`。
+- 沒有缺頁時結果不帶`failedPages`；帶有者表示`items`不完整，例如`{status:'success',count:90,failedPages:[3],items:[...]}`。
+- 連續2頁失敗即停止翻頁，其後各頁未抓取，亦不列入`failedPages`。
 
 #### Time fields:
 `fetchRSS`、`fetchHackerNews`、`fetchAiNewsAggregator`、`fetchCnyes`之`time`欄一律為UTC+8之`'YYYY-MM-DD HH:mm:ss'`字串，不隨執行環境之時區改變：
@@ -220,9 +245,11 @@ curl模式之重試退避由`w-fetch-web`內建（3至15秒線性），`baseDela
 
 #### Error contract:
 - 參數不合法（如日期非`YYYYMMDD`、必填參數缺漏）一律`throw`，不會靜默回傳空結果。例外：`fetchTwDataHoliday`之`checkDate`為選填，非合法`YYYYMMDD`（含日曆不存在之日期，如`20260230`）時略過單日比對，結果不含`checkDate`、`isHoliday`與`holidayName`。
-- 抓取或解析失敗一律`reject`；`fetchAisixiang`與`fetchGuancha`則改回傳`{status:'error',...}`結果物件。
+- 抓取或解析失敗一律`reject`；`fetchAisixiang`與`fetchGuancha`之各抓取函數則一律改回傳`{status:'error',site,mode,...,error}`結果物件，成功時回傳陣列之`fetchAuthorsList`與`fetchTopicsList`亦同（失敗時為物件而非陣列，以`Array.isArray`或`status`分辨）。參數不合法者仍為`reject`。
+- `fetchAisixiang`與`fetchGuancha`於頁面缺少必要結構（網站改版、站方回空白頁）時`reason`為`'structure-mismatch'`；愛思想對不存在之作者`slug`與主題`id`回空白頁，故亦屬此類。`fetchAisixiang`於HTTP錯誤時另帶`statusCode`。
+- 結果之`message`為固定詞彙，不含呼叫端所給之名稱、主題或遠端標題；所查之名稱見`query`。
 - 「查詢成功但結果為0筆」與「抓取失敗」明確區分：前者回`{status:'success',count:0,message}`，後者回`{status:'error'}`或`reject`。
-- API結構與預期不符時一律fail-loud拋錯（如櫃買中心融資融券之欄位佈局檢核、櫃買中心三大法人之24欄結構檢核），不以固定index靜默解析出錯置資料。
+- API結構與預期不符時一律fail-loud拋錯（如櫃買中心融資融券之欄位佈局檢核、櫃買中心三大法人之24欄結構檢核），不以固定index靜默解析出錯置資料。回應為`null`、非物件或缺少必要欄位者亦以固定訊息`reject`；`fetchTaifex`則記於該項之`errors`。例外：`fetchHackerNews`、`fetchAiNewsAggregator`與`fetchMoneydj`之單頁，解析得0筆時不分辨是沒有資料或結構改變（`fetchMoneydj`全部頁面皆0筆時`reject`）。
 
 #### Tests:
 ```alias
@@ -275,6 +302,34 @@ server.close()
 
 ## Breaking changes
 
+晚於1.0.99之行為改變:
+
+#### 失敗之表達
+- `fetchAisixiang`之各抓取函數、`fetchGuancha`之`fetchAuthorsList`與以`name`查詢之`fetchAuthorArticles`:抓取失敗原為`reject`,改為回傳`{status:'error',...}`。使用端原以`catch`判斷失敗者,改看`status`;`fetchAuthorsList`與`fetchTopicsList`成功時仍為陣列,先以`Array.isArray`確認再走訪。
+- `fetchAisixiang.fetchArticle`:頁面缺少標題或正文時原為`reject`(`解析失敗：…`),改為回傳`status: 'error'`,訊息在`error`。
+- `fetchAisixiang`、`fetchGuancha`:頁面缺少必要結構(含站方對不存在之`slug`、`id`所回之空白頁)時,原回傳成功而`count`為0,改為`status: 'error'`、`reason: 'structure-mismatch'`;作者清單或主題清單解析得0筆者亦同(原為空陣列,或當作查無此名稱)。頁面結構仍在而確實沒有文章者照舊為成功0筆。
+- `fetchGuancha`之`fetchAuthorArticles`與`fetchTopicArticles`:第2頁以後抓取失敗,原視為到底而不告知,改為記入`failedPages`並續抓下一頁。須完整清單者檢查結果有無`failedPages`。
+- `fetchCnyes`:回應缺少`items.data`陣列時,原視為沒有更多資料(可能得空陣列),改為`reject`;空陣列照舊視為沒有更多資料。
+- `fetchTaifex`:行情缺到期月份欄、Put/Call Ratio缺買賣權欄位時,記為該項失敗(原分別為`TypeError`之訊息、各值皆為`null`之成功結果)。
+- `fetchTwseMargin`、`fetchTpexStock`、`fetchTpexMargin`、`fetchTpex3insti`、`fetchTwseT86`、`fetchTwseStock`:回應為`null`或資料列非陣列等情形,錯誤改為固定訊息(原為`TypeError`)。
+
+#### 選項與回呼
+- `fetchMops`:新增`opt.timeout`(預設`30000`),單次查詢逾時即依`maxRetries`重試(原無時限)。回應常逾30秒者自行調高。關閉瀏覽器失敗不再使整個呼叫`reject`。
+- `fetchMoneydj`之`onPageDone`:回傳之Promise或thenable須完成才續抓下一頁(原不等待),被拒者整個呼叫`reject`(原成為未處理之拒絕);只在`opt`自身屬性為函數時採用。不希望影響抓取者,在回呼內自行接住錯誤且不回傳Promise。
+- `fetchMoneydj`新增`opt.onPageFail`,未給者行為不變。
+- `fetchRSS`(`method`為`'curl'`、`'auto'`)與`fetchGuancha`:`useShowLog: false`時,curl之重試訊息不再印出。
+- `fetchCnyes`達`targetTotal`後、`fetchAisixiang`達`maxPages`後、`fetchMops`查完最後一個市場別後,不再多等待一次。
+
+#### 訊息字面
+- 必填參數缺漏:`fetchAisixiang`、`fetchGuancha`、`fetchRSS`之訊息改為`invalid <名稱>: must be …`(如`invalid keyword: must be a non-empty string`、`invalid opt.name: must be a non-empty string when opt.slug is not given`、`invalid rssUrl: must be a valid http or https url`),原為中文訊息。以訊息字面判斷者須改。
+- `fetchAisixiang`、`fetchGuancha`結果之`message`改為固定詞彙,不再含所查之名稱、主題、筆數或遠端標題;要顯示名稱者取`query`。
+- `useShowLog`為`true`時之過程訊息:網址只印`https://***`,個股代號改印檔數。
+
+#### 文字與匯出
+- `fetchAisixiang`之作者名、主題名與清單標題,`fetchGuancha.fetchArticle`之`author`:解碼HTML實體(原保留如`&amp;`之原字串),只解一趟。以名稱比對者改用解碼後之字串。
+- `fetchGuancha`之清單標題:解碼後之角括號文字(如`&lt;…&gt;`)保留,原當成標籤去除。
+- `fetchGuancha`之`KNOWN_TOPICS`與`lookupTopic`之回傳值為副本,改寫後不再影響其後之查詢。
+
 晚於1.0.96之行為改變:
 - `fetchRSS`之`method`為`'curl'`或`'auto'`時,公開網址轉址至內網或保留位址者改為`reject`(`reason`為`internal-address`;原照常取回),`'auto'`不因此退回fetch。確需該位址者直接以其為`rssUrl`。
 
@@ -285,7 +340,7 @@ server.close()
 1.0.95以前已發布版本之行為改變:
 
 #### 設定讀取(全部公開函數之`opt`)
-- `opt`之設定鍵只在`opt`為一般物件(plain object)時採用,且只讀自身屬性;陣列、類別實例與由原型繼承之鍵視為未給(原會讀取)。指定抓取對象之資料引數(`fetchAisixiang`、`fetchGuancha`之`name`、`slug`、`keyword`、`id`、`aid`、`url`)與`fetchMoneydj`之`onPageDone`,讀法未改。
+- `opt`之設定鍵只在`opt`為一般物件(plain object)時採用,且只讀自身屬性;陣列、類別實例與由原型繼承之鍵視為未給(原會讀取)。指定抓取對象之資料引數(`fetchAisixiang`、`fetchGuancha`之`name`、`slug`、`keyword`、`id`、`aid`、`url`),讀法未改。
 - 新增`opt.debug`(布林,預設`false`):為`true`時,值無效而改用預設之鍵另以`opt.funLog`(未給則`console.warn`)提示;每行程每函數每鍵一次,訊息不含傳入之值。
 - 值無效者視為未給、取預設值,不拋錯。整數鍵收整數或其十進位字串(如`12`、`'12'`、`'1e3'`),不再收`'0x10'`、`Infinity`:
   - `timeout`、`baseDelayMs`、`maxDelayMs`:1至2147483647(原超出者被Node計時器溢位成1毫秒)。

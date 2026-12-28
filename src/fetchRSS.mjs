@@ -39,6 +39,7 @@ async function getXmlByCurl(rssUrl, cfg) {
     let r = await fetchWebByCurl(rssUrl, {
         timeoutMs: cfg.timeout,
         maxRetries: cfg.maxRetries,
+        useShowLog: cfg.useShowLog,
     })
     if (r.status !== 'success') {
         let err = new Error(r.message || 'curl fetch failed')
@@ -134,14 +135,14 @@ async function fetchRSS(rssUrl, opt = {}) {
 
     //check
     if (!isestr(rssUrl) || !/^https?:\/\//i.test(rssUrl)) {
-        throw new Error('rssUrl 須為有效的 http/https RSS 網址')
+        throw new Error('invalid rssUrl: must be a valid http or https url')
     }
 
     //rd, 非一般物件、讀取拋錯、非預期之值皆視為未給而取預設
     let rd = getOptReader('w-dwdata-hub fetchRSS', opt)
 
     //method
-    let method = rd('method', 'fetch', (v) => v === 'curl' || v === 'auto' || v === 'fetch', 'one of fetch, curl or auto', 'fetch')
+    let method = rd.enum('method', 'fetch', ['fetch', 'curl', 'auto'], 'one of fetch, curl or auto')
 
     //withContent
     let withContent = rd('withContent', false, isbol, 'a boolean', 'false')

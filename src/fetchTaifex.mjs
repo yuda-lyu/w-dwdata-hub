@@ -1,4 +1,5 @@
 import get from 'lodash-es/get.js'
+import isstr from 'wsemi/src/isstr.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import isenum from 'wsemi/src/isenum.mjs'
 import cdbl from 'wsemi/src/cdbl.mjs'
@@ -7,6 +8,7 @@ import getOptReader from 'wsemi/src/getOptReader.mjs'
 import fetchWithRetry from './fetchWithRetry.mjs'
 import getOptFetch from './getOptFetch.mjs'
 import isYmd from './isYmd.mjs'
+import maskUrl, { maskUrlInText } from './maskUrl.mjs'
 
 
 //期交所網站根網址
@@ -148,13 +150,18 @@ async function fetchFuturesData(dateSlash, cfg) {
 
     let url = `${cfg.baseUrl}/cht/3/futDataDown?down_type=1&queryStartDate=${dateSlash}&queryEndDate=${dateSlash}&commodity_id=TX`
     if (cfg.useShowLog) {
-        console.log(`Fetching futures data: ${url}`)
+        console.log(`Fetching futures data: ${maskUrl(url)}`)
     }
 
     let csvText = await fetchWithRetry(url, { ...cfg.optFetch, label: `${DFLT.label} Futures` })
     let rows = parseCSV(csvText)
     if (rows.length === 0) {
         throw new Error('台指期行情：無資料（可能非交易日）')
+    }
+
+    //check, 缺到期月份欄者下方取值即拋裸TypeError
+    if (rows.some((r) => r['契約'] === 'TX' && !isstr(r['到期月份(週別)']))) {
+        throw new Error('台指期行情：找不到到期月份欄位（可能官方變更欄位用語）')
     }
 
     //txRows, 排除到期月份含'/'之價差合約
@@ -226,7 +233,7 @@ async function fetchInstitutionalData(dateSlash, cfg) {
 
     let url = `${cfg.baseUrl}/cht/3/futContractsDateDown?queryStartDate=${dateSlash}&queryEndDate=${dateSlash}&commodityId=TXF`
     if (cfg.useShowLog) {
-        console.log(`Fetching institutional data: ${url}`)
+        console.log(`Fetching institutional data: ${maskUrl(url)}`)
     }
 
     let csvText = await fetchWithRetry(url, { ...cfg.optFetch, label: `${DFLT.label} Institutional` })
@@ -283,7 +290,7 @@ async function fetchPCRatio(dateSlash, cfg) {
 
     let url = `${cfg.baseUrl}/cht/3/pcRatioDown?queryStartDate=${dateSlash}&queryEndDate=${dateSlash}`
     if (cfg.useShowLog) {
-        console.log(`Fetching P/C ratio: ${url}`)
+        console.log(`Fetching P/C ratio: ${maskUrl(url)}`)
     }
 
     let csvText = await fetchWithRetry(url, { ...cfg.optFetch, label: `${DFLT.label} PCRatio` })
@@ -292,7 +299,12 @@ async function fetchPCRatio(dateSlash, cfg) {
         throw new Error('Put/Call Ratio：無資料（可能非交易日）')
     }
 
+    //check, 所需欄位一個也沒有者(如維護頁面或欄位改名)視為解析失敗, 避免各值皆為null之物件被當成成功
     let row = rows[0]
+    if (!Object.keys(row).some((k) => k.includes('賣權') || k.includes('買權'))) {
+        throw new Error('Put/Call Ratio：找不到賣權與買權欄位（可能官方變更欄位用語）')
+    }
+
     let result = {
         putVolume: parseNum(row['賣權成交量']),
         callVolume: parseNum(row['買權成交量']),
@@ -379,7 +391,7 @@ async function fetchTaifex(dateStr, opt = {}) {
     catch (err) {
         let msg = `台指期行情: ${get(err, 'message', err)}`
         if (useShowLog) {
-            console.error(msg)
+            console.error(maskUrlInText(msg))
         }
         errors.push(msg)
     }
@@ -392,7 +404,7 @@ async function fetchTaifex(dateStr, opt = {}) {
     catch (err) {
         let msg = `三大法人: ${get(err, 'message', err)}`
         if (useShowLog) {
-            console.error(msg)
+            console.error(maskUrlInText(msg))
         }
         errors.push(msg)
     }
@@ -405,7 +417,7 @@ async function fetchTaifex(dateStr, opt = {}) {
     catch (err) {
         let msg = `Put/Call Ratio: ${get(err, 'message', err)}`
         if (useShowLog) {
-            console.error(msg)
+            console.error(maskUrlInText(msg))
         }
         errors.push(msg)
     }

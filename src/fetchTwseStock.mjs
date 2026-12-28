@@ -1,10 +1,12 @@
 import get from 'lodash-es/get.js'
+import isstr from 'wsemi/src/isstr.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
 import fetchWithRetry from './fetchWithRetry.mjs'
 import getOptFetch from './getOptFetch.mjs'
 import isYmd from './isYmd.mjs'
 import toRocDate from './toRocDate.mjs'
+import maskUrl from './maskUrl.mjs'
 
 
 //證交所網站根網址
@@ -63,7 +65,7 @@ async function fetchTwseStock(dateStr, stockCode, opt = {}) {
 
     //isSingleStock, 股票代號決定抓取範圍並併入網址, 給了而無效即拋錯
     let isAll = stockCode === undefined || stockCode === null || (isestr(stockCode) && stockCode.toLowerCase() === 'all')
-    if (!isAll && !(typeof stockCode === 'string' && /^[0-9A-Za-z]{1,10}$/.test(stockCode))) {
+    if (!isAll && !(isstr(stockCode) && /^[0-9A-Za-z]{1,10}$/.test(stockCode))) {
         throw new Error('invalid stockCode: must be a stock code of 1 to 10 letters or digits, or all')
     }
     let isSingleStock = !isAll
@@ -87,8 +89,9 @@ async function fetchTwseStock(dateStr, stockCode, opt = {}) {
     }
 
     if (useShowLog) {
-        console.log(`Fetching TWSE data: ${dateStr}, Stock: ${stockNo}`)
-        console.log(`URL: ${url}`)
+        console.log(`Fetching TWSE data: ${dateStr}`)
+        console.log(`Target: ${isSingleStock ? '1 stock(s)' : 'All Market'}`)
+        console.log(`URL: ${maskUrl(url)}`)
     }
 
     //data
@@ -102,6 +105,9 @@ async function fetchTwseStock(dateStr, stockCode, opt = {}) {
     //STOCK_DAY回傳整月資料, 呼叫者既已指定單一日期則過濾為該日單筆
     //保留原欄位結構(fields/data/title等), 僅替換data為篩選後陣列
     if (isSingleStock && Array.isArray(data.data)) {
+        if (!data.data.every((row) => Array.isArray(row))) {
+            throw new Error('TWSE 個股資料含非陣列之列，可能 API 格式變更')
+        }
         let rocDate = toRocDate(dateStr)
         let filtered = data.data.filter((row) => row[0] === rocDate)
         data.data = filtered

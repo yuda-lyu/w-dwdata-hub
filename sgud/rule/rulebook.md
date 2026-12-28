@@ -53,7 +53,7 @@
 |---|---|
 | `src/fetchMops.mjs` 之啟動(`launchBrowser`)、重試、錯誤契約 | `test/unit-fetchMopsLaunch.test.mjs`、`test/fetchMops.test.mjs`(真 Chrome 2 案) |
 | `test/tools/hasChrome.mjs` | `test/unit-fetchMopsLaunch.test.mjs`〈hasChrome〉 |
-| `src/fetchMops.mjs` 之 payload、查詢與重試(頁面內) | `test/fetchMops.test.mjs`(頁面內查詢之 2 案須明示開啟) |
+| `src/fetchMops.mjs` 之 payload、查詢、時限、重試與關閉 | `test/unit-fetchMopsTimeout.test.mjs`(替身,不啟動瀏覽器)、`test/fetchMops.test.mjs`(真頁面之 2 案須明示開啟) |
 | 真 Chrome 案例之開關(`test/fetchMops.test.mjs`) | `test/unit-fetchMopsOptIn.test.mjs` |
 | `src/fetchTwDataHoliday.mjs` | `test/fetchTwDataHoliday.test.mjs` |
 | `src/WDwdataHub.mjs`(匯出清單) | `test/WDwdataHub.test.mjs` |
@@ -66,6 +66,12 @@
 | `buildTagRe`、`extractTitle`、`fetchAisixiang` 與 `fetchGuancha` 之標籤比對 | `test/unit-tagAttrs.test.mjs` |
 | `safeFilename` | `test/safeFilename.test.mjs` |
 | `fetchWithRetry` 重試政策(`wsemi` `pmRetry`) | `test/unit-fetchWithRetryPolicy.test.mjs`、`test/fetchWithRetry.test.mjs` |
+| `fetchWithRetry` 之 `headers`、`retryStatus`、`responseType` | `test/unit-fetchWithRetryOptions.test.mjs` |
+| `fetchAisixiang`、`fetchGuancha` 之失敗表達、必要結構、翻頁、`message` 與實體解碼 | `test/unit-errorContract.test.mjs` |
+| `fetchMoneydj` 之 `onPageDone`、`onPageFail` | `test/unit-moneydjCallbacks.test.mjs` |
+| 台股資料與鉅亨網之回應結構不符 | `test/unit-responseGuards.test.mjs` |
+| 過程訊息(`useShowLog`、遮罩、檔數)與 `maskUrl` | `test/unit-progressLog.test.mjs`、`test/maskUrl.test.mjs` |
+| `hasElement` | `test/hasElement.test.mjs` |
 
 全套:`npm test`(`mocha --parallel "test/*.test.mjs" --timeout 180000`),預設不啟動任何瀏覽器(2 個真 Chrome 案例 pending);設 `W_TEST_INSTALLED_CHROME=1` 時啟動真 Chrome 2 次.
 
@@ -76,7 +82,8 @@
 - 未帶時區之常見寫法之日期與時間字串視作台北牆鐘時間(原依主機時區解讀;Asia/Taipei 主機之輸出,除台灣日光節約時間期間〔如 1979 年〕之字串外不變);帶時區標示者仍換算.
 - `fetchTwDataHoliday` 之 `checkDate` 為日曆不存在之日期(如 '20260230')時略過單日比對(原回 `isHoliday:false`).
 - 本套件測試:真 Chrome 案例改為 `W_TEST_INSTALLED_CHROME=1` 才執行.
-- 設定讀取收嚴、給了而無效之資料識別值改拒收、錯誤訊息不帶值、實體解碼與數值解析之改變(未發布):逐項見 README〈Breaking changes〉.
+- 設定讀取收嚴、給了而無效之資料識別值改拒收、錯誤訊息不帶值、實體解碼與數值解析之改變:逐項見 README〈Breaking changes〉.
+- 晚於 1.0.99:失敗之表達、`failedPages`、必要結構、`fetchMops` 查詢時限、`fetchMoneydj` 回呼、訊息字面與過程訊息之改變,逐項見 README〈Breaking changes〉.
 
 ## 四、日期與時間處理
 
@@ -126,25 +133,30 @@
   | 站點 | 判準 |
   |---|---|
   | `fetchAisixiang`／`fetchGuancha` 之 `name`、`slug`、`keyword`、`id`、`aid`、`url` | 刻意不套(資料引數,非設定鍵;`slug`、`id`、`aid` 另驗格式,見 R-DWH-IN-02) |
-  | `fetchMoneydj` 之 `onPageDone` | 未套(回呼之判定不在本輪範圍) |
 
+- 回呼鍵(`fetchMoneydj` 之 `onPageDone`、`onPageFail`):以 `rd(鍵, null, isfun, …)` 讀,呼叫時一律 `await`;同步拋錯、被拒之 Promise 與 thenable 處置相同(整個呼叫 reject),不得產生未處理之拒絕.盤點 `rg -n "await onPage(Done|Fail)\(" src` 應見 2 處.
 - 狀態:已套.
 
 ### R-DWH-IN-02 資料識別值與寫入目標:給了而無效即拒收
 
 - 規則:`stockCodes`(五個函數)一律經 `getStockCodes`(未給／空陣列＝全市場;否則須為非空字串之陣列);`fetchTwseStock` 之 `stockCode`、`fetchAisixiang` 之 `aid`／`id`／`slug`、`fetchGuancha` 之 `slug` 接入網址前驗格式;不符即拋固定訊息且不發出請求.遠端回傳之民國日期格式異常(年份非全數字之正整數,或月日非 4 碼數字;`' 12'`、`'12.0'`、`'1e3'` 亦屬異常)即拋錯,不產生 `NaN` 或錯誤年份之日期.
-- 盤點:`git grep -n "getStockCodes(" -- src`(5 個呼叫端+定義);`git grep -n "invalid stockCode:\|invalid opt\.\(aid\|id\|slug\)" -- src`(`fetchTwseStock` 1、`fetchAisixiang` 3、`fetchGuancha` 2).
+- 盤點:`git grep -n "getStockCodes(" -- src`(5 個呼叫端+定義);`git grep -n "invalid stockCode:\|invalid opt\.\(aid\|id\|slug\)" -- src`(`fetchTwseStock` 1、`fetchAisixiang` 4、`fetchGuancha` 2;`fetchAisixiang` 之 `aid` 另含「未給 `url` 時必填」一則).
 - 狀態:已套.
 
 ### R-DWH-IN-03 錯誤訊息不帶輸入值
 
 - 規則:輸入無效之訊息用 `invalid <名稱>: must be <種類>`,不帶傳入值;查無資料等訊息不帶代號與日期;非 JSON 回應不帶回應內容.遠端回傳之狀態文字、欄名可帶(非本套件可判定之輸入值).
 - 盤點:`git grep -n 'throw new Error(`' -- src`;每一命中之 `${…}` 只能是遠端回傳值、常數或計數,不得為呼叫端引數.
-- 狀態:錯誤訊息已套.未套:`useShowLog` 之進度紀錄仍印請求網址與日期(含呼叫端覆寫之網址),未依跨套件規格之遮罩要求收斂.
+- 必填參數缺漏亦用同一形式;盤點 `rg -n "throw new Error\('需要" src` 應為 0 命中.
+- 過程訊息(`useShowLog`):網址一律經 `maskUrl`(`wsemi` `maskDiagUrl`,得 `https://***`),含外來錯誤訊息者經 `maskUrlInText`;指定個股只印檔數.日期為本套件已驗格式之值,可印.盤點:`rg -n "(console\.(log|warn|error)|stderr\.write)\(.*\$\{(url|rssUrl|targetUrl|pageUrl|apiUrl)\}" src` 應為 0 命中;`rg -n "targetCodes\.join" src` 應為 0 命中;`maskUrl`／`maskUrlInText` 之呼叫 17 處.`fetchMops` 啟動瀏覽器之訊息為 `w-playwright` 之固定詞彙,刻意不套.
+- 結果物件之 `message` 為固定詞彙,不帶名稱、主題、筆數或遠端標題;呼叫端所查之值只在 `query`、`resolved`、`url`.
+- 轉呼叫底層抓取函數者須把 `useShowLog` 傳下去:`fetchWebByCurl` 之 2 個站點(`fetchRSS` 之 curl 模式、`fetchGuancha`)與 `fetchWithRetry` 之全部站點(經 `getOptFetch`),皆已套.
+- 測試:`test/unit-progressLog.test.mjs`、`test/unit-errorContract.test.mjs`.
+- 狀態:已套.
 
 ### R-DWH-IN-04 文字處理單一實作
 
-- 規則:HTML 實體解碼只經 `decodeEntities`(逐個解碼分號結尾之參照,網址之 `&reg=…` 不得被改寫);markdown frontmatter 之字串值一律經 `yamlEscape`;比對 HTML 標籤一律經 `buildTagRe`(標籤名後可有空白與屬性,不誤中名稱相近之標籤),標題抽取只有 `extractTitle` 一份;產生檔名只經 `safeFilename`(wsemi `sanitizeFileName`).
+- 規則:HTML 實體解碼只經 `decodeEntities`(逐個解碼分號結尾之參照,網址之 `&reg=…` 不得被改寫);markdown frontmatter 之字串值一律經 `yamlEscape`;比對 HTML 標籤一律經 `buildTagRe`(標籤名後可有空白與屬性,不誤中名稱相近之標籤),標題抽取只有 `extractTitle` 一份;產生檔名只經 `safeFilename`(wsemi `sanitizeFileName`).自 HTML 取出之作者名、主題名、標題與署名皆須解碼且只解一趟;先去標籤、再解碼、再切分(如「作者：標題」),解碼後不再去標籤.
 - 盤點:`git grep -n "htmlDecode" -- src` 只有 `src/decodeEntities.mjs`;`git grep -n "yamlEscape(" -- src` 應見 `fetchAisixiang` 之 `title`、`source` 與 `fetchGuancha` 之 `title`、`source`、`author`、`published` 各列;Grep `<(title|h[1-6]|dt)>` 於 `src/` 只有註解.
 - 狀態:已套.
 
@@ -153,4 +165,52 @@
 - `fetchRSS` 之 `method: 'auto'` 只為「系統無 curl」與「該站擋 curl」而退回內建 fetch;curl 以 `reason: 'internal-address'` 擋下者(公開網址轉址至內網)原樣拋出,不得退回——內建 fetch 自行跟隨轉址,退回即繞過該項檢查.測試 `fetchRSS.test.mjs`(以本機代理回轉址).
 
 - 規則:`fetchWithRetry` 之重試經 `wsemi` 之 `pmRetry`:共 `maxRetries+1` 次、線性退避 `min(baseDelayMs×n, maxDelayMs)`、只重試 5xx／429／`retryStatus`／網路層錯誤、以最後之錯誤 reject;修改此處前後以 `test/unit-fetchWithRetryPolicy.test.mjs` 對照.
+- `fetchMops` 之啟動、導航、查詢三處重試同樣經 `pmRetry`,不自寫迴圈:等待 `min(5000×n, 30000)` 毫秒;導航以最後之原錯誤 reject,查詢用盡後交回最後之錯誤結果.盤點 `rg -n "pmRetry\(" src` 應見 4 處(`fetchMops` 3、`fetchWithRetry` 1).
+- `headers`、`retryStatus` 於呼叫當下取副本;標頭名稱不分大小寫,使用端已給有效之 `User-Agent` 者不補預設且照其寫法送出;`retryStatus` 各元素須為十進位整數或其字串,任一元素不合格即整個視為未給(`rd.arr` 之語意,不只剔除該元素).
+- 狀態:已套.
+
+## 六、抓取結果與失敗之表達
+
+### R-DWH-FT-01 失敗之表達
+
+- 規則:`fetchAisixiang`、`fetchGuancha` 之公開抓取函數(含 `fetchAuthorsList`、`fetchTopicsList`)於抓取或解析失敗一律回 `{ status: 'error', site, mode, …, error }`,不 reject;參數不合法者 reject.其餘函數於抓取或解析失敗一律 reject(`fetchTaifex` 之單支失敗記於 `errors`,`fetchMops` 之單一市場別失敗記於該筆之 `error`).不得有第三種表達.
+- 測試:`test/unit-errorContract.test.mjs`〈各公開函數於抓取失敗時一律回 status 為 error〉、〈參數不合法者照舊 reject〉.
+- 狀態:已套.
+
+### R-DWH-FT-02 必要結構與 0 筆之分辨
+
+- 規則:解析得 0 筆時,頁面或回應缺少必要結構者為失敗;必要結構仍在且清單內確無項目者才是成功 0 筆.「必要結構」須以真實樣本為據;取不到「沒有資料」之真實樣本者不猜,維持現況並列於下表.
+- 站點全集:
+
+  | 函數 | 必要結構(0 筆時才檢) | 判準 |
+  |---|---|---|
+  | `fetchAisixiang` 作者頁 | 分類標題或 class 含 `thinktank-author-` 之元素;且文章清單內無 `/data/` 連結 | 已套 |
+  | `fetchAisixiang` 關鍵字與標題搜尋 | `div.search_list`;且其內無連結 | 已套 |
+  | `fetchAisixiang` 主題頁 | `div.tips` 或 `div.list_page`;且頁內無 `/data/` 連結 | 已套 |
+  | `fetchAisixiang` 作者清單、主題清單,`fetchGuancha` 作者索引 | 至少 1 筆(站方必有) | 已套 |
+  | `fetchGuancha` 列表頁 | `ul.list-wrap` 或 `ul.column-list`;且其內無連結 | 已套 |
+  | `fetchCnyes` | `items.data` 為陣列(空陣列為沒有更多資料) | 已套 |
+  | `fetchTwseStock`、`fetchTwseMargin`、`fetchTwseT86`、`fetchTpexStock`、`fetchTpexMargin`、`fetchTpex3insti` | 目標表存在、欄位相符、各列為陣列 | 已套 |
+  | `fetchTaifex` | 行情之到期月份欄、Put/Call Ratio 之買賣權欄 | 已套 |
+  | `fetchHackerNews`、`fetchAiNewsAggregator`、`fetchMoneydj` 之單頁 | — | 刻意不套(取不到「沒有資料」之真實樣本;`fetchMoneydj` 全部頁面皆 0 筆時 reject) |
+
+- 遠端欄位一律以 `get` 取並先驗型別,不得因回應為 `null` 或缺欄而拋裸 `TypeError`.
+- 測試:`test/unit-errorContract.test.mjs`、`test/unit-responseGuards.test.mjs`.
+
+### R-DWH-FT-03 翻頁與缺頁
+
+- 規則:`fetchGuancha` 第 2 頁以後只有 HTTP 404、轉回首頁、結構在而 0 筆、無新項目才視為到底;其他失敗記入結果之 `failedPages` 並續抓,連續 2 頁失敗即停;沒有缺頁時不帶此鍵.`fetchAisixiang` 以首頁所載之總頁數翻頁,任一頁失敗即整體為 error.`fetchMoneydj` 單頁失敗以 `opt.onPageFail(page, err)` 告知並跳過.
+- 頁間等待只在還要抓下一頁時發生(達目標筆數、達頁數上限、最後一個市場別之後不等待).盤點 `rg -n "await delay\(|waitForTimeout\(" src`,逐一核對其外之條件.
+- 狀態:已套.
+
+### R-DWH-FT-04 等待外部者皆有時限
+
+- 規則:每一處等待外部回應者須有時限.`fetchMops` 之頁內請求以 `opt.timeout` 為限(頁內 `AbortController`,涵蓋讀取回應內容),node 端另以 `timeout` 加 10 秒為保護時限;關閉瀏覽器以 30 秒為限,其失敗不取代結果或原錯誤.頁內執行之函數會被序列化,不得引用模組層之變數,參數一律經 `evaluate` 之引數傳入.
+- 測試:`test/unit-fetchMopsTimeout.test.mjs`.
+- 狀態:已套.
+
+### R-DWH-FT-05 模組層之表不直接交出
+
+- 規則:匯出或回傳模組層之表、物件者交副本(`KNOWN_TOPICS`、`MARKET_KINDS`、`TPEX_FIELD_MAP`、`fetchGuancha` 之 `lookupTopic`),模組內一律讀私有之原表.不凍結(使用端可就地排序).
+- 盤點:`rg -n "^export \{" src` 逐一核對所匯出之物件;`rg -n "^let (KNOWN_TOPICS|MARKET_KINDS|TPEX_FIELD_MAP) = " src` 之 3 處皆由私有表複製.
 - 狀態:已套.

@@ -7,6 +7,7 @@ import getOptFetch from './getOptFetch.mjs'
 import getStockCodes from './getStockCodes.mjs'
 import isYmd from './isYmd.mjs'
 import toRocDate from './toRocDate.mjs'
+import maskUrl from './maskUrl.mjs'
 
 
 //櫃買中心網站根網址
@@ -85,8 +86,8 @@ async function fetchTpexStock(dateStr, stockCodes, opt = {}) {
 
     if (useShowLog) {
         console.log(`Fetching TPEX data: ${dateStr} (${rocDate})`)
-        console.log(`Target: ${targetCodes.length > 0 ? targetCodes.join(', ') : 'All Market'}`)
-        console.log(`URL: ${url}`)
+        console.log(`Target: ${targetCodes.length > 0 ? `${targetCodes.length} stock(s)` : 'All Market'}`)
+        console.log(`URL: ${maskUrl(url)}`)
     }
 
     //data
@@ -94,8 +95,11 @@ async function fetchTpexStock(dateStr, stockCodes, opt = {}) {
 
     //TPEX API格式(2026年後): { stat, tables: [{ title: '上櫃股票行情', data: [...] }] }
     //優先以title「行情」字樣比對, 避免未來新增其他資料表時誤抓
-    let tables = Array.isArray(data.tables) ? data.tables : []
-    let targetTable = tables.find((t) => get(t, 'title', '').includes('行情') && get(t, 'data.length', 0) > 0) ||
+    let tables = get(data, 'tables')
+    if (!Array.isArray(tables)) {
+        tables = []
+    }
+    let targetTable = tables.find((t) => String(get(t, 'title') || '').includes('行情') && get(t, 'data.length', 0) > 0) ||
         tables.find((t) => get(t, 'data.length', 0) > 0)
     let rows = get(targetTable, 'data')
 
@@ -107,6 +111,11 @@ async function fetchTpexStock(dateStr, stockCodes, opt = {}) {
     //shape sanity, 驗證選中表欄數符合預期, 避免API改版後靜默讀錯欄
     if (!Array.isArray(rows[0]) || rows[0].length < MIN_COLUMNS) {
         throw new Error(`TPEX 行情資料欄數不符預期（首列 ${Array.isArray(rows[0]) ? rows[0].length : 'N/A'} 欄，應 >= ${MIN_COLUMNS}），可能 API 格式變更`)
+    }
+
+    //各列須為陣列, 否則下方以固定index篩選即拋裸TypeError
+    if (!rows.every((row) => Array.isArray(row))) {
+        throw new Error('TPEX 行情資料含非陣列之列，可能 API 格式變更')
     }
 
     //resultData

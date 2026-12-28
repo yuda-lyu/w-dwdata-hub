@@ -1,4 +1,5 @@
 import get from 'lodash-es/get.js'
+import isstr from 'wsemi/src/isstr.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import isearr from 'wsemi/src/isearr.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
@@ -7,6 +8,7 @@ import getOptFetch from './getOptFetch.mjs'
 import getStockCodes from './getStockCodes.mjs'
 import isYmd from './isYmd.mjs'
 import toRocDate from './toRocDate.mjs'
+import maskUrl from './maskUrl.mjs'
 
 
 //櫃買中心網站根網址
@@ -28,7 +30,7 @@ let DFLT = {
 //故唯一可靠解法是以「固定位置」對應語意欄名(不可用欄名當key, 否則同名後者覆蓋前者、7組塌成1組)
 //明細欄名對齊TWSE T86(外陸資.../投信.../自營商...), 令下游TWSE與TPEX共用同一套key
 //末欄保留「三大法人買賣超股數合計」(下游有寫死讀此名者, 勿改)
-let TPEX_FIELD_MAP = [
+let FIELD_MAP = [
     '代號',
     '名稱',
     '外陸資買進股數(不含外資自營商)',
@@ -66,8 +68,8 @@ let TPEX_FIELD_MAP = [
  */
 function assertTpexFieldShape(fields) {
 
-    if (fields.length !== TPEX_FIELD_MAP.length) {
-        throw new Error(`TPEX 3insti: 欄數異常，預期 ${TPEX_FIELD_MAP.length} 得 ${fields.length}（疑似 API 改版，請重新校準 TPEX_FIELD_MAP）`)
+    if (fields.length !== FIELD_MAP.length) {
+        throw new Error(`TPEX 3insti: 欄數異常，預期 ${FIELD_MAP.length} 得 ${fields.length}（疑似 API 改版，請重新校準 TPEX_FIELD_MAP）`)
     }
     if (!String(fields[0]).includes('代號') || !String(fields[1]).includes('名稱')) {
         throw new Error(`TPEX 3insti: 前兩欄非「代號/名稱」（得「${fields[0]}」「${fields[1]}」，疑似 API 改版）`)
@@ -143,8 +145,8 @@ async function fetchTpex3insti(dateStr, stockCodes, opt = {}) {
     let url = `${baseUrl}/web/stock/3insti/daily_trade/3itrade_hedge_result.php?l=zh-tw&t=D&d=${rocDateStr}&o=json`
 
     if (useShowLog) {
-        console.log(`Fetching from: ${url}`)
-        console.log(`Target: ${targetCodes.length === 0 ? 'All Market' : targetCodes.join(', ')}`)
+        console.log(`Fetching from: ${maskUrl(url)}`)
+        console.log(`Target: ${targetCodes.length > 0 ? `${targetCodes.length} stock(s)` : 'All Market'}`)
     }
 
     //data
@@ -159,7 +161,7 @@ async function fetchTpex3insti(dateStr, stockCodes, opt = {}) {
     //取含「代號」「名稱」表頭之資料表, 退而取tables[0], 避免未來新增其他資料表時誤抓
     let tables = data.tables
     let table = tables.find((t) => {
-        return Array.isArray(t.fields) &&
+        return Array.isArray(get(t, 'fields')) &&
             t.fields.some((f) => String(f).includes('代號')) &&
             t.fields.some((f) => String(f).includes('名稱'))
     }) || tables[0]
@@ -170,6 +172,9 @@ async function fetchTpex3insti(dateStr, stockCodes, opt = {}) {
     if (!Array.isArray(fields) || !Array.isArray(rawData)) {
         throw new Error('TPEX 3insti: data/fields not found in table.')
     }
+    if (!rawData.every((row) => Array.isArray(row))) {
+        throw new Error('TPEX 3insti: row is not an array in table.')
+    }
 
     //套位置對應前先驗結構(fields為裸欄名, 必須靠固定位置才能還原7組明細)
     assertTpexFieldShape(fields)
@@ -178,9 +183,9 @@ async function fetchTpex3insti(dateStr, stockCodes, opt = {}) {
     let processedData = rawData
         .map((row) => {
             let obj = {}
-            TPEX_FIELD_MAP.forEach((key, index) => {
+            FIELD_MAP.forEach((key, index) => {
                 let value = row[index]
-                if (typeof value === 'string') {
+                if (isstr(value)) {
                     value = value.trim()
                 }
                 obj[key] = value
@@ -195,6 +200,10 @@ async function fetchTpex3insti(dateStr, stockCodes, opt = {}) {
 
     return { source: 'tpex', date: dateStr, data: processedData }
 }
+
+
+//匯出者為副本, 使用端改寫不影響本模組之解析
+let TPEX_FIELD_MAP = [...FIELD_MAP]
 
 
 export { TPEX_FIELD_MAP }

@@ -6,6 +6,7 @@ import delay from 'wsemi/src/delay.mjs'
 import genClockTZ from 'wsemi/src/genClockTZ.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
 import decodeEntities from './decodeEntities.mjs'
+import hasElement from './hasElement.mjs'
 import yamlEscape from './yamlEscape.mjs'
 import htmlToMarkdown from './htmlToMarkdown.mjs'
 import extractDivContent from './extractDivContent.mjs'
@@ -31,6 +32,15 @@ let PAGE_DELAY_MS = 1000
 let MAX_PAGES = 50
 
 
+//翻頁時連續失敗達此頁數即停止, 避免站方故障時逐頁重試至MAX_PAGES
+let MAX_FAILED_IN_ROW = 2
+
+
+//列表頁之文章清單區塊, 解析得0筆時須區塊仍在且其內無連結才是確實沒有文章
+let SELECTOR_LIST = 'ul.list-wrap, ul.column-list'
+let SELECTOR_LIST_LINK = 'ul.list-wrap a, ul.column-list a'
+
+
 //預設值
 let DEFAULT_MAX_RETRIES = 5
 
@@ -52,7 +62,7 @@ let HOMEPAGE_DT_THRESHOLD = 5
  * 分頁欄目slug必須排在前面, 因lookupTopic採first-match;
  * /economy等大頻道是「精選首頁」不分頁, /CaiJing等欄目才能以list_N.shtml翻頁全抓
  */
-let KNOWN_TOPICS = [
+let TOPICS = [
     //中文名重複者, 分頁版slug在前, 大頻道版slug用獨立中文名標記避免覆蓋
     { slug: 'CaiJing', name: '财经' }, //分頁版(首選)
     { slug: 'economy', name: '财经-大頻道' }, //大頻道精選首頁, 不分頁
@@ -86,6 +96,10 @@ let KNOWN_TOPICS = [
 ]
 
 
+//KNOWN_TOPICS, 匯出者為副本, 使用端改寫不影響本模組之查表
+let KNOWN_TOPICS = TOPICS.map((t) => ({ ...t }))
+
+
 /**
  * 正規化本模組共用設定
  *
@@ -110,7 +124,7 @@ function getCfg(opt = {}) {
     let useShowLog = rd('useShowLog', true, isbol, 'a boolean', 'true')
 
     //optFetch
-    let optFetch = { userAgent: USER_AGENT, referer: baseUrl, maxRetries }
+    let optFetch = { userAgent: USER_AGENT, referer: baseUrl, maxRetries, useShowLog }
     if (timeoutMs !== null) {
         optFetch.timeoutMs = timeoutMs
     }
@@ -122,6 +136,19 @@ function getCfg(opt = {}) {
     let maxPages = Math.min(rd.int('maxPages', MAX_PAGES, { use: 'count', min: 1 }, 'a positive integer'), MAX_PAGES)
 
     return { baseUrl, useShowLog, pageDelayMs, maxPages, optFetch }
+}
+
+
+/**
+ * 建立頁面缺少必要結構之錯誤
+ *
+ * @param {String} what 輸入缺少之結構名稱字串
+ * @returns {Error} 回傳錯誤物件，其reason為'structure-mismatch'
+ */
+function newStructureError(what) {
+    let err = new Error(`頁面缺少${what}，可能網站改版`)
+    err.reason = 'structure-mismatch'
+    return err
 }
 
 
@@ -179,7 +206,7 @@ function extractAuthorFromContent(contentHtml) {
     if (!m) {
         return null
     }
-    return m[1].replace(/<[^>]+>/g, '').trim()
+    return decodeEntities(m[1].replace(/<[^>]+>/g, '')).trim()
 }
 
 
@@ -249,7 +276,7 @@ function parseListPage(html, baseUrl) {
         let articleSlug = m[1]
         let dateId = m[2]
         let titleAttr = m[3] && decodeEntities(m[3]).trim()
-        let inner = m[4] && decodeEntities(m[4]).replace(/<[^>]+>/g, '').trim()
+        let inner = m[4] && decodeEntities(m[4]).trim()
         let title = titleAttr || inner || ''
         let key = `${articleSlug}/${dateId}`
         if (seen.has(key) || !title) {
@@ -264,45 +291,87 @@ function parseListPage(html, baseUrl) {
 
 
 /**
+ * 抓取單一列表頁
+ *
+ * @param {String} slug 輸入欄目或作者之slug字串
+ * @param {Integer} page 輸入頁碼整數
+ * @param {Object} cfg 輸入已正規化之設定物件
+ * @returns {Promise} 回傳Promise，resolve回傳文章物件陣列，被導向首頁者回傳null；抓取失敗或0筆且缺少清單區塊時reject回傳錯誤物件
+ */
+async function fetchListPage(slug, page, cfg) {
+
+    let html = await fetchHtml(`${cfg.baseUrl}/${slug}/list_${page}.shtml`, cfg)
+
+    //偵測「不存在的slug或超過末頁被302跳首頁」
+    if (isHomepageHtml(html)) {
+        return null
+    }
+
+    let items = parseListPage(html, cfg.baseUrl)
+    if (items.length === 0 && (!hasElement(html, SELECTOR_LIST) || hasElement(html, SELECTOR_LIST_LINK))) {
+        throw newStructureError('可解析之文章清單')
+    }
+
+    return items
+}
+
+
+/**
  * 自動翻頁抓取全部列表頁
  *
  * 逐頁抓/<slug>/list_N.shtml, 適用於作者頁、欄目頁與主題集頁;
- * 第1頁被302導向首頁代表slug不存在故拋錯, 後續頁被導向首頁或無新項目則視為到底
+ * 第1頁失敗或被302導向首頁(代表slug不存在)時拋錯; 後續頁為404、被導向首頁或無新項目者視為到底,
+ * 其他失敗記入failed_pages並續抓下一頁, 連續MAX_FAILED_IN_ROW頁失敗即停止翻頁
  *
  * @param {String} slug 輸入欄目或作者之slug字串
  * @param {Object} cfg 輸入已正規化之設定物件
- * @returns {Promise} 回傳Promise，resolve回傳{items,pages_fetched}
+ * @returns {Promise} 回傳Promise，resolve回傳{items,pages_fetched,failed_pages}
  */
 async function fetchAllListPages(slug, cfg) {
 
     let all = []
     let seen = new Set()
     let pagesFetched = 0
+    let failedPages = []
+    let failedInRow = 0
 
     for (let page = 1; page <= cfg.maxPages; page++) {
 
-        let url = `${cfg.baseUrl}/${slug}/list_${page}.shtml`
-        if (cfg.useShowLog) {
-            process.stderr.write(`[info] fetching ${slug} list_${page} ...\n`)
+        if (page > 1) {
+            await delay(cfg.pageDelayMs)
         }
 
-        //html, 翻頁失敗時第1頁失敗即拋, 後續頁失敗視為到底
-        let html = null
+        if (cfg.useShowLog) {
+            process.stderr.write(`[info] fetching list page ${page} ...\n`)
+        }
+
+        let items = null
         try {
-            html = await fetchHtml(url, cfg)
+            items = await fetchListPage(slug, page, cfg)
         }
         catch (err) {
             if (page === 1) {
                 throw err
             }
-            if (cfg.useShowLog) {
-                process.stderr.write(`[info] page ${page} fetch error (assumed end of list): ${err.message}\n`)
+            if (err.httpCode === 404) {
+                if (cfg.useShowLog) {
+                    process.stderr.write(`[info] page ${page} 不存在，視為到底，停止翻頁\n`)
+                }
+                break
             }
-            break
+            failedPages.push(page)
+            failedInRow++
+            if (cfg.useShowLog) {
+                process.stderr.write(`[info] page ${page} 抓取失敗（${err.reason}），記為缺頁\n`)
+            }
+            if (failedInRow >= MAX_FAILED_IN_ROW) {
+                break
+            }
+            continue
         }
+        failedInRow = 0
 
-        //偵測「不存在的slug被302跳首頁」
-        if (isHomepageHtml(html)) {
+        if (items === null) {
             if (page === 1) {
                 let err = new Error('slug 不存在：請求 list 頁被觀察者網 302 導向首頁。')
                 err.reason = 'redirected-to-homepage'
@@ -316,7 +385,6 @@ async function fetchAllListPages(slug, cfg) {
 
         pagesFetched++
 
-        let items = parseListPage(html, cfg.baseUrl)
         let fresh = items.filter((it) => !seen.has(it.url))
         if (fresh.length === 0) {
             if (cfg.useShowLog) {
@@ -330,13 +398,24 @@ async function fetchAllListPages(slug, cfg) {
         }
         all.push(...fresh)
 
-        if (page < cfg.maxPages) {
-            await delay(cfg.pageDelayMs)
-        }
-
     }
 
-    return { items: all, pages_fetched: pagesFetched }
+    return { items: all, pages_fetched: pagesFetched, failed_pages: failedPages }
+}
+
+
+/**
+ * 抓取並解析作者索引, 失敗或解析得0位時拋錯
+ *
+ * @param {Object} cfg 輸入已正規化之設定物件
+ * @returns {Promise} 回傳Promise，resolve回傳作者物件陣列，各物件為{slug,name,letter}
+ */
+async function loadAuthors(cfg) {
+    let authors = parseAuthorIndex(await fetchHtml(`${cfg.baseUrl}/`, cfg))
+    if (authors.length === 0) {
+        throw newStructureError('作者索引')
+    }
+    return authors
 }
 
 
@@ -351,7 +430,7 @@ async function fetchAllListPages(slug, cfg) {
  * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，預設1000
  * @param {Integer} [opt.maxPages=50] 輸入翻頁上限正整數，上限為50，預設50
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
- * @returns {Promise} 回傳Promise，resolve回傳作者物件陣列，各物件為{slug,name,letter}
+ * @returns {Promise} 回傳Promise，resolve回傳作者物件陣列，各物件為{slug,name,letter}；抓取失敗或首頁解析不出任何作者時resolve回傳{status:'error',site,mode,fetched_at,reason,error}
  * @example
  *
  * import { fetchAuthorsList } from './src/fetchGuancha.mjs'
@@ -373,9 +452,19 @@ async function fetchAuthorsList(opt = {}) {
 
     let cfg = getCfg(opt)
 
-    let html = await fetchHtml(`${cfg.baseUrl}/`, cfg)
-
-    return parseAuthorIndex(html)
+    try {
+        return await loadAuthors(cfg)
+    }
+    catch (err) {
+        return {
+            status: 'error',
+            site: 'guancha',
+            mode: 'authors',
+            fetched_at: new Date().toISOString(),
+            reason: err.reason,
+            error: err.message,
+        }
+    }
 }
 
 
@@ -426,7 +515,9 @@ function lookupTopic(name) {
         return null
     }
 
-    return KNOWN_TOPICS.find((t) => t.name === name) || null
+    //回傳副本, 呼叫端改寫不影響對照表
+    let topic = TOPICS.find((t) => t.name === name)
+    return topic ? { ...topic } : null
 }
 
 
@@ -434,7 +525,7 @@ function lookupTopic(name) {
  * 抓取觀察者網指定作者之文章清單
  *
  * 給name時先抓首頁A-Z索引解析出slug再翻頁全抓(兩跳), 給slug則直接翻頁全抓;
- * 查無此作者時仍回status為'success'且count為0, slug不存在(被302導向首頁)時回status為'error'
+ * 查無此作者時仍回status為'success'且count為0; 作者索引抓取失敗、slug不存在(被302導向首頁)時回status為'error'
  *
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {String} [opt.name] 輸入作者中文名字串，與slug擇一必填
@@ -444,7 +535,7 @@ function lookupTopic(name) {
  * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，預設1000
  * @param {Integer} [opt.maxPages=50] 輸入翻頁上限正整數，上限為50，預設50
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
- * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,query,resolved,fetched_at,count,items}，name與slug皆未給時reject回傳錯誤物件
+ * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,query,resolved,fetched_at,count,items}，第2頁以後有抓取失敗之頁時另帶failedPages(頁碼陣列)，抓取或解析失敗時resolve回傳{status:'error',site,mode,query,fetched_at,reason,error}，name與slug皆未給時reject回傳錯誤物件
  * @example
  *
  * import { fetchAuthorArticles } from './src/fetchGuancha.mjs'
@@ -480,7 +571,7 @@ async function fetchAuthorArticles(opt = {}) {
         throw new Error('invalid opt.slug: must be a string of letters, digits, _ or -')
     }
     if (!name && !slug) {
-        throw new Error('需要 name 或 slug')
+        throw new Error('invalid opt.name: must be a non-empty string when opt.slug is not given')
     }
 
     let resolvedSlug = slug
@@ -491,7 +582,21 @@ async function fetchAuthorArticles(opt = {}) {
         if (cfg.useShowLog) {
             process.stderr.write('[info] fetching authors index from / ...\n')
         }
-        let authors = await fetchAuthorsList(opt)
+        let authors = null
+        try {
+            authors = await loadAuthors(cfg)
+        }
+        catch (err) {
+            return {
+                status: 'error',
+                site: 'guancha',
+                mode: 'author',
+                query: name,
+                fetched_at: new Date().toISOString(),
+                reason: err.reason,
+                error: err.message,
+            }
+        }
         let author = lookupAuthor(authors, name)
         if (!author) {
             //「真的沒這位作者」屬成功查詢、結果0筆
@@ -505,8 +610,8 @@ async function fetchAuthorArticles(opt = {}) {
                 count: 0,
                 items: [],
                 message:
-                    `"${name}" 不在觀察者網作者索引中（共 ${authors.length} 位）。尚無此作者文章。` +
-                    `提醒：本函數不轉繁簡，呼叫端負責用站方登錄字形（簡體）。`,
+                    '此名稱不在觀察者網作者索引中，尚無此作者文章。' +
+                    '提醒：本函數不轉繁簡，呼叫端負責用站方登錄字形（簡體）。',
             }
         }
 
@@ -542,6 +647,8 @@ async function fetchAuthorArticles(opt = {}) {
         fetched_at: new Date().toISOString(),
         count: listResult.items.length,
         items: listResult.items,
+        //有缺頁時才帶failedPages, 令呼叫端分得出清單不完整
+        ...(listResult.failed_pages.length > 0 && { failedPages: listResult.failed_pages }),
     }
 }
 
@@ -576,7 +683,7 @@ async function fetchKeywordArticles(keyword, opt = {}) {
 
     //check
     if (!isestr(keyword)) {
-        throw new Error('需要 keyword')
+        throw new Error('invalid keyword: must be a non-empty string')
     }
 
     return {
@@ -624,7 +731,7 @@ async function fetchTitleArticles(keyword, opt = {}) {
 
     //check
     if (!isestr(keyword)) {
-        throw new Error('需要 keyword')
+        throw new Error('invalid keyword: must be a non-empty string')
     }
 
     return {
@@ -656,7 +763,7 @@ async function fetchTitleArticles(keyword, opt = {}) {
  * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，預設1000
  * @param {Integer} [opt.maxPages=50] 輸入翻頁上限正整數，上限為50，預設50
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
- * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,query,resolved,fetched_at,count,items}，name與slug皆未給時reject回傳錯誤物件
+ * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,query,resolved,fetched_at,count,items}，第2頁以後有抓取失敗之頁時另帶failedPages(頁碼陣列)，抓取或解析失敗時resolve回傳{status:'error',site,mode,query,fetched_at,reason,error}，name與slug皆未給時reject回傳錯誤物件
  * @example
  *
  * import { fetchTopicArticles } from './src/fetchGuancha.mjs'
@@ -692,7 +799,7 @@ async function fetchTopicArticles(opt = {}) {
         throw new Error('invalid opt.slug: must be a string of letters, digits, _ or -')
     }
     if (!name && !slug) {
-        throw new Error('需要 name 或 slug')
+        throw new Error('invalid opt.name: must be a non-empty string when opt.slug is not given')
     }
 
     let resolvedSlug = slug
@@ -708,12 +815,12 @@ async function fetchTopicArticles(opt = {}) {
                 mode: 'topic',
                 query: name,
                 fetched_at: new Date().toISOString(),
-                topics_count: KNOWN_TOPICS.length,
+                topics_count: TOPICS.length,
                 error: 'topic-not-in-table',
                 message:
-                    `主題 "${name}" 不在已知主題對照表中（共 ${KNOWN_TOPICS.length} 個）。` +
-                    `觀察者網無公開主題清單頁，本函數採手工對照。建議直接傳 slug（拼音 slug）。` +
-                    `本函數不自動轉向，請呼叫端決定是否重試。`,
+                    '此主題不在已知主題對照表中。' +
+                    '觀察者網無公開主題清單頁，本函數採手工對照。建議直接傳 slug（拼音 slug）。' +
+                    '本函數不自動轉向，請呼叫端決定是否重試。',
             }
         }
         resolvedSlug = topic.slug
@@ -748,6 +855,8 @@ async function fetchTopicArticles(opt = {}) {
         fetched_at: new Date().toISOString(),
         count: listResult.items.length,
         items: listResult.items,
+        //有缺頁時才帶failedPages, 令呼叫端分得出清單不完整
+        ...(listResult.failed_pages.length > 0 && { failedPages: listResult.failed_pages }),
     }
 }
 
@@ -765,7 +874,7 @@ async function fetchTopicArticles(opt = {}) {
  * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，預設1000
  * @param {Integer} [opt.maxPages=50] 輸入翻頁上限正整數，上限為50，預設50
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
- * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,url,title,author,published,chars,markdown}，url非有效字串時reject回傳錯誤物件
+ * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,url,title,author,published,chars,markdown}，抓取或解析失敗時resolve回傳{status:'error',site,mode,url,fetched_at,error}，url非有效字串時reject回傳錯誤物件
  * @example
  *
  * import { fetchArticle } from './src/fetchGuancha.mjs'
@@ -790,7 +899,7 @@ async function fetchArticle(opt = {}) {
     //check
     let url = get(opt, 'url')
     if (!isestr(url)) {
-        throw new Error('需要 url')
+        throw new Error('invalid opt.url: must be a non-empty string')
     }
 
     let html = null
@@ -819,7 +928,7 @@ async function fetchArticle(opt = {}) {
             url,
             fetched_at: new Date().toISOString(),
             error: 'article-not-found',
-            message: `無此文章（title="${titleRaw}"，可能已下架或 URL 不正確）。`,
+            message: '無此文章（可能已下架或 URL 不正確）。',
         }
     }
 

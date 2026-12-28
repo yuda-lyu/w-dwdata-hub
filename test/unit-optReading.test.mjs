@@ -734,7 +734,7 @@ describe('unit-optReading', function() {
                 w('fetchWithRetry', 'maxDelayMs', KIND.timer, '30000'),
                 w('fetchWithRetry', 'maxRetries', KIND.count, '10'),
                 w('fetchWithRetry', 'method', KIND.str, 'GET'),
-                w('fetchWithRetry', 'responseType', 'one of json, text or arrayBuffer', 'json'),
+                w('fetchWithRetry', 'responseType', 'one of json, text or arrayBuffer', '\'json\''),
                 w('fetchWithRetry', 'retryStatus', 'a non-empty array', '[]'),
                 w('fetchWithRetry', 'timeout', KIND.timer, '30000'),
                 w('fetchWithRetry', 'useShowLog', KIND.bol, 'true'),
@@ -767,7 +767,7 @@ describe('unit-optReading', function() {
                 w('fetchHackerNews', 'apiBase', KIND.str, 'https://hacker-news.firebaseio.com/v0'),
             ]],
             ['fetchRSS', (o) => fetchRSS(svr.url('/rss/feed-content.xml'), { ...o, method: s, withContent: s, maxRetries: 0, useShowLog: false }), [
-                w('fetchRSS', 'method', 'one of fetch, curl or auto', 'fetch'),
+                w('fetchRSS', 'method', 'one of fetch, curl or auto', '\'fetch\''),
                 w('fetchRSS', 'withContent', KIND.bol, 'false'),
             ]],
             ['fetchStatementdog', (o) => fetchStatementdog({ ...o, url: n, maxRetries: 0, useShowLog: false }), [
@@ -816,7 +816,7 @@ describe('unit-optReading', function() {
             let of = offlineFetch()
             try {
                 //網址無效時各頁皆被防護擋下; 另以本機網址單頁取得pageDelayMs之警告
-                await quiet(() => fetchMoneydj({ ...o, baseUrl: n, totalPages: s, pageDelayMs: 0 }).catch(() => {}))
+                await quiet(() => fetchMoneydj({ ...o, baseUrl: n, totalPages: s, pageDelayMs: 0, onPageDone: s, onPageFail: s }).catch(() => {}))
                 await quiet(() => fetchMoneydj({ ...o, baseUrl: svr.url('/moneydj/newsreallist.aspx?index1='), totalPages: 1, pageDelayMs: s }).catch(() => {}))
             }
             finally {
@@ -825,6 +825,8 @@ describe('unit-optReading', function() {
             let r = msgs.sort()
             let rr = [
                 w('fetchMoneydj', 'baseUrl', KIND.str, 'https://www.moneydj.com/kmdj/news/newsreallist.aspx?a=mb06&index1='),
+                w('fetchMoneydj', 'onPageDone', 'a function', 'null'),
+                w('fetchMoneydj', 'onPageFail', 'a function', 'null'),
                 w('fetchMoneydj', 'pageDelayMs', KIND.timer0, 'null'),
                 w('fetchMoneydj', 'totalPages', KIND.count1, '50'),
             ].sort()
@@ -850,7 +852,7 @@ describe('unit-optReading', function() {
             })
             let r = null
             try {
-                r = await collect((o) => fetchMops({ ...o, pageUrl: n, apiUrl: n, maxRetries: 4294967296, useShowLog: s }))
+                r = await collect((o) => fetchMops({ ...o, pageUrl: n, apiUrl: n, maxRetries: 4294967296, timeout: 0, useShowLog: s }))
             }
             finally {
                 restore()
@@ -859,6 +861,7 @@ describe('unit-optReading', function() {
                 w('fetchMops', 'apiUrl', KIND.str, 'https://mops.twse.com.tw/mops/api/t146sb10'),
                 w('fetchMops', 'maxRetries', KIND.count, '10'),
                 w('fetchMops', 'pageUrl', KIND.str, 'https://mops.twse.com.tw/mops/#/web/t146sb10'),
+                w('fetchMops', 'timeout', KIND.timer, '30000'),
                 w('fetchMops', 'useShowLog', KIND.bol, 'true'),
             ].sort()
             assert.strict.deepEqual(r, rr)

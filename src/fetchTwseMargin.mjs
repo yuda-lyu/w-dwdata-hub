@@ -7,6 +7,7 @@ import getOptFetch from './getOptFetch.mjs'
 import getStockCodes from './getStockCodes.mjs'
 import isYmd from './isYmd.mjs'
 import parseIntComma from './parseIntComma.mjs'
+import maskUrl from './maskUrl.mjs'
 
 
 //證交所網站根網址
@@ -83,8 +84,8 @@ async function fetchTwseMargin(dateStr, stockCodes, opt = {}) {
 
     if (useShowLog) {
         console.log(`Fetching TWSE margin data: ${dateStr}`)
-        console.log(`Target: ${targetCodes.length > 0 ? targetCodes.join(', ') : 'All Market'}`)
-        console.log(`URL: ${url}`)
+        console.log(`Target: ${targetCodes.length > 0 ? `${targetCodes.length} stock(s)` : 'All Market'}`)
+        console.log(`URL: ${maskUrl(url)}`)
     }
 
     //data
@@ -100,7 +101,7 @@ async function fetchTwseMargin(dateStr, stockCodes, opt = {}) {
     //         "買進","賣出","現券償還","前日餘額","今日餘額","次一營業日限額","資券互抵","註記"]
     //前8欄為融資, idx 8-13為融券, idx 14=資券互抵, idx 15=註記
     let tables = Array.isArray(data.tables) ? data.tables : []
-    let detailTable = tables.find((t) => get(t, 'data.length', 0) > 0 && get(t, 'title', '').includes('融資融券彙總'))
+    let detailTable = tables.find((t) => get(t, 'data.length', 0) > 0 && String(get(t, 'title') || '').includes('融資融券彙總'))
     if (!detailTable) {
         detailTable = tables.find((t) => {
             return get(t, 'data.length', 0) > 0 &&
@@ -118,8 +119,11 @@ async function fetchTwseMargin(dateStr, stockCodes, opt = {}) {
         throw new Error(`TWSE 融資融券資料欄數不符預期（fields ${get(detailTable, 'fields.length', 'N/A')} 欄，應 >= ${MIN_FIELDS}），可能 API 格式變更`)
     }
 
-    //rows
+    //rows, 各列須為陣列, 否則下方以固定index解析即拋裸TypeError
     let rows = detailTable.data
+    if (!rows.every((row) => Array.isArray(row))) {
+        throw new Error('TWSE 融資融券資料含非陣列之列，可能 API 格式變更')
+    }
     if (targetCodes.length > 0) {
         rows = rows.filter((row) => targetCodes.includes(String(row[0] || '').trim()))
         if (rows.length === 0) {

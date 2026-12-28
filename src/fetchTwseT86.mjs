@@ -1,10 +1,12 @@
 import get from 'lodash-es/get.js'
+import isstr from 'wsemi/src/isstr.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
 import fetchWithRetry from './fetchWithRetry.mjs'
 import getOptFetch from './getOptFetch.mjs'
 import getStockCodes from './getStockCodes.mjs'
 import isYmd from './isYmd.mjs'
+import maskUrl from './maskUrl.mjs'
 
 
 //證交所網站根網址
@@ -75,8 +77,8 @@ async function fetchTwseT86(dateStr, stockCodes, opt = {}) {
     let url = `${baseUrl}/rwd/zh/fund/T86?response=json&date=${dateStr}&selectType=ALL`
 
     if (useShowLog) {
-        console.log(`Fetching from: ${url}`)
-        console.log(`Target: ${targetCodes.length === 0 ? 'All Market' : targetCodes.join(', ')}`)
+        console.log(`Fetching from: ${maskUrl(url)}`)
+        console.log(`Target: ${targetCodes.length > 0 ? `${targetCodes.length} stock(s)` : 'All Market'}`)
     }
 
     //data
@@ -96,13 +98,16 @@ async function fetchTwseT86(dateStr, stockCodes, opt = {}) {
     if (!Array.isArray(fields)) {
         throw new Error('TWSE T86: fields not found in response.')
     }
+    if (!rawData.every((row) => Array.isArray(row))) {
+        throw new Error('TWSE T86: row is not an array in response.')
+    }
 
     //parsedData, 以API回傳之fields為key
     let parsedData = rawData.map((row) => {
         let obj = {}
         fields.forEach((field, index) => {
             let value = row[index]
-            if (typeof value === 'string') {
+            if (isstr(value)) {
                 value = value.trim()
             }
             obj[field] = value

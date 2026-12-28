@@ -1,4 +1,5 @@
 import get from 'lodash-es/get.js'
+import isstr from 'wsemi/src/isstr.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import isearr from 'wsemi/src/isearr.mjs'
 import iseint from 'wsemi/src/iseint.mjs'
@@ -33,8 +34,8 @@ let DFLT = {
 function rocToWestern(rocDate) {
 
     //check, 遠端資料格式異常即拋錯, 不產生'NaN'開頭之日期
-    let rocYear = typeof rocDate === 'string' ? rocDate.slice(0, -4) : ''
-    let mmdd = typeof rocDate === 'string' ? rocDate.slice(-4) : ''
+    let rocYear = isstr(rocDate) ? rocDate.slice(0, -4) : ''
+    let mmdd = isstr(rocDate) ? rocDate.slice(-4) : ''
     if (!/^\d+$/.test(rocYear) || !iseint(rocYear, { min: 1 }) || !/^\d{4}$/.test(mmdd)) {
         throw new Error('API 回傳之民國日期格式異常')
     }

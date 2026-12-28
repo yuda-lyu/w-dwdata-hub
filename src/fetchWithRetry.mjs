@@ -1,10 +1,12 @@
 import get from 'lodash-es/get.js'
 import isbol from 'wsemi/src/isbol.mjs'
+import isstr from 'wsemi/src/isstr.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
-import isearr from 'wsemi/src/isearr.mjs'
+import iseint from 'wsemi/src/iseint.mjs'
 import isobj from 'wsemi/src/isobj.mjs'
 import ispint from 'wsemi/src/ispint.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
+import { maskUrlInText } from './maskUrl.mjs'
 import pmRetry from 'wsemi/src/pmRetry.mjs'
 
 
@@ -28,6 +30,10 @@ let DESC_COUNT = 'an integer from 0 to 4294967295'
 
 //視為暫時性故障之網路層錯誤碼, node內建fetch(undici)會把底層錯誤掛於err.cause
 let NETWORK_ERROR_CODES = ['ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND', 'ECONNREFUSED', 'ECONNABORTED', 'EAI_AGAIN', 'EPIPE']
+
+
+//isStatusCode, retryStatus之元素須為整數或十進位數字字串('0x193'、'4e2'、' 403'等寫法不收)
+let isStatusCode = (v) => iseint(v) && (!isstr(v) || /^\d+$/.test(v))
 
 
 /**
@@ -152,7 +158,7 @@ async function fetchOnce(url, cfg) {
  * @param {String} url 輸入待抓取網址字串
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {String} [opt.method='GET'] 輸入HTTP方法字串，預設'GET'
- * @param {Object} [opt.headers={}] 輸入額外HTTP標頭物件，未指定User-Agent時自動補預設值，預設{}
+ * @param {Object} [opt.headers={}] 輸入額外HTTP標頭物件，未指定User-Agent(標頭名稱不分大小寫)時自動補預設值，預設{}
  * @param {String} [opt.body=null] 輸入請求主體字串，預設null代表無主體
  * @param {String} [opt.responseType='json'] 輸入回應解析方式字串，可為'json'、'text'、'arrayBuffer'，預設'json'
  * @param {String} [opt.encoding=''] 輸入responseType為'text'時之解碼字串，例如'big5'，預設''代表utf-8
@@ -160,7 +166,7 @@ async function fetchOnce(url, cfg) {
  * @param {Integer} [opt.maxRetries=10] 輸入最大重試次數整數，須為0至4294967295，含初始共執行maxRetries+1次，預設10
  * @param {Integer} [opt.baseDelayMs=5000] 輸入線性退避之基礎毫秒整數，須為1至2147483647，預設5000
  * @param {Integer} [opt.maxDelayMs=30000] 輸入線性退避之上限毫秒整數，須為1至2147483647，預設30000
- * @param {Array} [opt.retryStatus=[]] 輸入額外視為可重試之HTTP狀態碼陣列，例如[403]，預設[]
+ * @param {Array} [opt.retryStatus=[]] 輸入額外視為可重試之HTTP狀態碼陣列，各元素須為十進位整數或其字串(如403、'403')，任一元素不合格即整個視為未給，例如[403]，預設[]
  * @param {String} [opt.label='fetchWithRetry'] 輸入重試訊息前綴字串，預設'fetchWithRetry'
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示重試訊息布林值，預設true
  * @returns {Promise} 回傳Promise，resolve回傳解析後資料，responseType為'json'時回物件、'text'時回字串、'arrayBuffer'時回ArrayBuffer，重試耗盡或遇不可重試錯誤時reject回傳錯誤物件；url非有效字串時reject訊息'invalid url: must be a non-empty string'
@@ -194,9 +200,14 @@ async function fetchWithRetry(url, opt = {}) {
     //method
     let method = rd('method', 'GET', isestr, 'a non-empty string', 'GET')
 
-    //headers
-    let headers = rd('headers', {}, isobj, 'an object', '{}')
-    if (!isestr(get(headers, 'User-Agent'))) {
+    //headers, 於呼叫當下取副本; 標頭名稱不分大小寫, 使用端已給有效之User-Agent(不論大小寫)者不補預設, 給了而非有效字串者視為未給
+    let headers = { ...rd('headers', {}, isobj, 'an object', '{}') }
+    for (let k of Object.keys(headers)) {
+        if (k.toLowerCase() === 'user-agent' && !isestr(headers[k])) {
+            delete headers[k]
+        }
+    }
+    if (!Object.keys(headers).some((k) => k.toLowerCase() === 'user-agent')) {
         headers = { 'User-Agent': DEFAULT_UA, ...headers }
     }
 
@@ -204,7 +215,7 @@ async function fetchWithRetry(url, opt = {}) {
     let body = rd('body', null, isestr, 'a non-empty string', 'null')
 
     //responseType
-    let responseType = rd('responseType', 'json', (v) => v === 'text' || v === 'arrayBuffer' || v === 'json', 'one of json, text or arrayBuffer', 'json')
+    let responseType = rd.enum('responseType', 'json', ['json', 'text', 'arrayBuffer'], 'one of json, text or arrayBuffer')
 
     //encoding
     let encoding = rd('encoding', '', isestr, 'a non-empty string', 'utf-8')
@@ -215,8 +226,8 @@ async function fetchWithRetry(url, opt = {}) {
     let baseDelayMs = rd.int('baseDelayMs', DEFAULT_BASE_DELAY_MS, SPEC_TIMER, DESC_TIMER)
     let maxDelayMs = rd.int('maxDelayMs', DEFAULT_MAX_DELAY_MS, SPEC_TIMER, DESC_TIMER)
 
-    //retryStatus
-    let retryStatus = rd('retryStatus', [], isearr, 'a non-empty array', '[]')
+    //retryStatus, 於呼叫當下取副本並轉為數字; 任一元素不合格即整個視為未給
+    let retryStatus = rd.arr('retryStatus', [], { check: isStatusCode, desc: 'a decimal integer', min: 1 }, 'a non-empty array', '[]').map(Number)
 
     //label
     let label = rd('label', 'fetchWithRetry', isestr, 'a non-empty string', 'fetchWithRetry')
@@ -234,7 +245,7 @@ async function fetchWithRetry(url, opt = {}) {
         shouldRetry: (r) => r.status === 'rejected' && isRetryableError(r.reason, retryStatus),
         onRetry: (r, n, ms) => {
             if (useShowLog) {
-                console.warn(`[${label}][Retry ${n}/${maxRetries}] ${r.reason.message} — 等待 ${ms / 1000}s 後重試...`)
+                console.warn(`[${label}][Retry ${n}/${maxRetries}] ${maskUrlInText(r.reason.message)} — 等待 ${ms / 1000}s 後重試...`)
             }
         },
     })

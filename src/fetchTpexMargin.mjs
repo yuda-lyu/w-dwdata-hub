@@ -8,6 +8,7 @@ import getStockCodes from './getStockCodes.mjs'
 import isYmd from './isYmd.mjs'
 import toRocDate from './toRocDate.mjs'
 import parseIntComma from './parseIntComma.mjs'
+import maskUrl from './maskUrl.mjs'
 
 
 //櫃買中心網站根網址
@@ -82,8 +83,8 @@ async function fetchTpexMargin(dateStr, stockCodes, opt = {}) {
 
     if (useShowLog) {
         console.log(`Fetching TPEX margin data: ${dateStr} (${rocDate})`)
-        console.log(`Target: ${targetCodes.length > 0 ? targetCodes.join(', ') : 'All Market'}`)
-        console.log(`URL: ${url}`)
+        console.log(`Target: ${targetCodes.length > 0 ? `${targetCodes.length} stock(s)` : 'All Market'}`)
+        console.log(`URL: ${maskUrl(url)}`)
     }
 
     //data
@@ -92,7 +93,10 @@ async function fetchTpexMargin(dateStr, stockCodes, opt = {}) {
     //marginTable, TPEX格式: { stat: 'ok', tables: [{ title, fields, data }] }
     //fields: ["代號","名稱","前資餘額(張)","資買","資賣","現償","資餘額","資屬證金","資使用率(%)",
     //         "資限額","前券餘額(張)","券賣","券買","券償","券餘額","券屬證金","券使用率(%)","券限額","資券相抵(張)","備註"]
-    let tables = Array.isArray(data.tables) ? data.tables : []
+    let tables = get(data, 'tables')
+    if (!Array.isArray(tables)) {
+        tables = []
+    }
     let marginTable = tables.find((t) => {
         return get(t, 'data.length', 0) > 0 &&
             Array.isArray(t.fields) &&
@@ -110,8 +114,11 @@ async function fetchTpexMargin(dateStr, stockCodes, opt = {}) {
         throw new Error(`TPEX 融資融券資料欄位佈局與預期不符（index6 應含「資餘額」實為「${fields[6] ?? ''}」、index14 應含「券餘額」實為「${fields[14] ?? ''}」）；可能 API 格式變更，停止解析以免產生錯誤資料`)
     }
 
-    //rows
+    //rows, 各列須為陣列, 否則下方以固定index解析即拋裸TypeError
     let rows = marginTable.data
+    if (!rows.every((row) => Array.isArray(row))) {
+        throw new Error('TPEX 融資融券資料含非陣列之列，可能 API 格式變更')
+    }
     if (targetCodes.length > 0) {
         rows = rows.filter((row) => targetCodes.includes(String(row[0] || '').trim()))
         if (rows.length === 0) {

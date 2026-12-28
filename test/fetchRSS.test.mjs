@@ -30,12 +30,12 @@ describe('fetchRSS', function() {
                 })
         }
         let rr = [
-            'rssUrl 須為有效的 http/https RSS 網址',
-            'rssUrl 須為有效的 http/https RSS 網址',
-            'rssUrl 須為有效的 http/https RSS 網址',
-            'rssUrl 須為有效的 http/https RSS 網址',
-            'rssUrl 須為有效的 http/https RSS 網址',
-            'rssUrl 須為有效的 http/https RSS 網址',
+            'invalid rssUrl: must be a valid http or https url',
+            'invalid rssUrl: must be a valid http or https url',
+            'invalid rssUrl: must be a valid http or https url',
+            'invalid rssUrl: must be a valid http or https url',
+            'invalid rssUrl: must be a valid http or https url',
+            'invalid rssUrl: must be a valid http or https url',
         ]
         assert.strict.deepEqual(r, rr)
     })

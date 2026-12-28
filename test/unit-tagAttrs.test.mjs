@@ -59,7 +59,7 @@ describe('標籤可帶屬性或空白', function() {
         }
     })
 
-    it('fetchAisixiang.fetchArticle: title帶屬性時取得標題; 無title標籤仍以既有訊息拒絕', async function() {
+    it('fetchAisixiang.fetchArticle: title帶屬性時取得標題; 無title標籤者回status為error並帶既有訊息', async function() {
         let run = async (head) => {
             let of = offlineFetch(() => new Response(`<html><head>${head}</head><body><div class="article-content"><p>內文</p></div></body></html>`, { status: 200 }))
             try {
@@ -72,7 +72,8 @@ describe('標籤可帶屬性或空白', function() {
         for (let attr of attrs) {
             assert.equal((await run(`<title${attr}>甲_爱思想</title>`)).title, '甲', JSON.stringify(attr))
         }
-        await assert.rejects(run(''), { message: '解析失敗：title=false, content=true' })
+        let t = await run('')
+        assert.deepEqual([t.status, t.error], ['error', '解析失敗：title=false, content=true'])
     })
 
     it('fetchGuancha: dt帶屬性時首頁辨識與作者索引不變', function() {

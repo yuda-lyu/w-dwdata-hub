@@ -1,11 +1,11 @@
 import * as cheerio from 'cheerio'
-import get from 'lodash-es/get.js'
 import isfun from 'wsemi/src/isfun.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import delay from 'wsemi/src/delay.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
 import fetchWithRetry from './fetchWithRetry.mjs'
 import getOptFetch from './getOptFetch.mjs'
+import { maskUrlInText } from './maskUrl.mjs'
 
 
 //MoneyDJ台股新聞(MB06)列表頁, 頁碼接於index1之後
@@ -41,7 +41,7 @@ let REG_TIME = /^(\d{2}\/\d{2}\s+\d{2}:\d{2}|\d{2}:\d{2}|昨\s*\d{2}:\d{2})$/
  * 抓取MoneyDJ台股新聞
  *
  * 逐頁抓取MoneyDJ台股新聞(MB06)列表, 頁間隨機延遲1至3秒以降低被封鎖風險;
- * 單頁抓取失敗(重試耗盡)時記錄並跳過該頁, 不中斷整體抓取; 全部頁面皆0筆時拋出錯誤
+ * 單頁抓取失敗(重試耗盡)時記錄並跳過該頁, 不中斷整體抓取, 缺了哪些頁可由opt.onPageFail得知; 全部頁面皆0筆時拋出錯誤
  *
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {String} [opt.baseUrl='https://www.moneydj.com/kmdj/news/newsreallist.aspx?a=mb06&index1='] 輸入列表頁網址前綴字串，頁碼會直接串接於後，供測試或改指向鏡像時覆寫
@@ -51,7 +51,8 @@ let REG_TIME = /^(\d{2}\/\d{2}\s+\d{2}:\d{2}|\d{2}:\d{2}|昨\s*\d{2}:\d{2})$/
  * @param {Integer} [opt.baseDelayMs=5000] 輸入重試基礎延遲毫秒整數，預設5000
  * @param {Integer} [opt.maxDelayMs=30000] 輸入重試最大延遲毫秒整數，預設30000
  * @param {Integer} [opt.pageDelayMs] 輸入頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，未給或無效時採隨機1000至3000毫秒
- * @param {Function} [opt.onPageDone] 輸入每頁完成時之回呼函數，傳入(pageIndex,itemCount,totalPages)
+ * @param {Function} [opt.onPageDone] 輸入每頁完成時之回呼函數，傳入(pageIndex,itemCount,totalPages)，回傳Promise者等待其完成才續抓；拋錯或回傳之Promise被拒時整個呼叫以該錯誤reject
+ * @param {Function} [opt.onPageFail] 輸入單頁抓取失敗(重試耗盡)而被跳過時之回呼函數，傳入(pageIndex,err)，等待與拋錯之處置同onPageDone；未給時只跳過該頁
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
  * @returns {Promise} 回傳Promise，resolve回傳新聞物件陣列，各物件為{time,title,link}，抓取到0筆時reject回傳錯誤物件
  * @example
@@ -82,11 +83,9 @@ async function fetchMoneydj(opt = {}) {
     //totalPages
     let totalPages = rd.int('totalPages', DEFAULT_TOTAL_PAGES, { use: 'count', min: 1 }, 'an integer from 1 to 4294967295')
 
-    //onPageDone
-    let onPageDone = get(opt, 'onPageDone')
-    if (!isfun(onPageDone)) {
-        onPageDone = () => {}
-    }
+    //onPageDone, onPageFail, 回呼拋錯或其回傳之Promise被拒者整個呼叫reject
+    let onPageDone = rd('onPageDone', null, isfun, 'a function', 'null')
+    let onPageFail = rd('onPageFail', null, isfun, 'a function', 'null')
 
     //optFetch
     let optFetch = getOptFetch(opt, DFLT)
@@ -139,13 +138,18 @@ async function fetchMoneydj(opt = {}) {
         }
         catch (err) {
             if (useShowLog) {
-                console.warn(`[Page ${i}] 抓取失敗，已跳過：${err.message}`)
+                console.warn(`[Page ${i}] 抓取失敗，已跳過：${maskUrlInText(err.message)}`)
+            }
+            if (onPageFail !== null) {
+                await onPageFail(i, err)
             }
             continue
         }
         allNewsItems = allNewsItems.concat(items)
 
-        onPageDone(i, items.length, totalPages)
+        if (onPageDone !== null) {
+            await onPageDone(i, items.length, totalPages)
+        }
 
         //頁間延遲, 未指定pageDelayMs時採隨機1至3秒以降低被封鎖風險
         if (i < totalPages) {

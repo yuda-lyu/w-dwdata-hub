@@ -180,7 +180,11 @@ describe('unit-inputGuards', function() {
                 await msgOf(aisixiangAuthor({ ...opt, slug: 5 })),
                 await msgOf(aisixiangTopic({ ...opt, id: 301 })),
             ]
-            let rr = ['需要 aid 或 url', '需要 name 或 slug', '需要 keyword 或 id']
+            let rr = [
+                'invalid opt.aid: must be a string of digits when opt.url is not given',
+                'invalid opt.name: must be a non-empty string when opt.slug is not given',
+                'invalid opt.keyword: must be a non-empty string when opt.id is not given',
+            ]
             assert.strict.deepEqual(r, rr)
         })
 

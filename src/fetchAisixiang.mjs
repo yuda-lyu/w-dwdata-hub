@@ -1,10 +1,13 @@
 import get from 'lodash-es/get.js'
 import isestr from 'wsemi/src/isestr.mjs'
+import ispint from 'wsemi/src/ispint.mjs'
 import delay from 'wsemi/src/delay.mjs'
 import genClockTZ from 'wsemi/src/genClockTZ.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
 import fetchWithRetry from './fetchWithRetry.mjs'
 import getOptFetch from './getOptFetch.mjs'
+import decodeEntities from './decodeEntities.mjs'
+import hasElement from './hasElement.mjs'
 import yamlEscape from './yamlEscape.mjs'
 import htmlToMarkdown from './htmlToMarkdown.mjs'
 import extractDivContent from './extractDivContent.mjs'
@@ -28,6 +31,10 @@ let PAGE_DELAY_MS = 1000
 
 //翻頁安全上限, 50頁×30筆=1500筆
 let MAX_PAGES = 50
+
+
+//頁面缺少必要結構之錯誤代號
+let REASON_STRUCTURE = 'structure-mismatch'
 
 
 //本模組之預設抓取設定
@@ -70,15 +77,49 @@ function getCfg(opt = {}) {
 
 
 /**
- * 解析作者專欄頁之文章清單
+ * 建立頁面缺少必要結構之錯誤
  *
- * 專欄頁以h3標記分類(论文、时评、随笔等), 分類區塊內為/data/<aid>.html之文章連結
+ * @param {String} what 輸入缺少之結構名稱字串
+ * @returns {Error} 回傳錯誤物件，其reason為'structure-mismatch'
+ */
+function newStructureError(what) {
+    let err = new Error(`頁面缺少${what}，可能網站改版或該頁不存在`)
+    err.reason = REASON_STRUCTURE
+    return err
+}
+
+
+/**
+ * 組出抓取或解析失敗之結果物件
+ *
+ * @param {String} mode 輸入查詢模式字串
+ * @param {Object} info 輸入該查詢之識別資訊物件，如query、resolved、url
+ * @param {Error} err 輸入錯誤物件
+ * @returns {Object} 回傳結果物件{status:'error',site,mode,fetched_at,error}，另含info各鍵，錯誤帶有reason、statusCode者亦附上
+ */
+function buildErrorResult(mode, info, err) {
+    let reason = get(err, 'reason')
+    let statusCode = get(err, 'statusCode')
+    return {
+        status: 'error',
+        site: 'aisixiang',
+        mode,
+        ...info,
+        fetched_at: new Date().toISOString(),
+        ...(isestr(reason) && { reason }),
+        ...(ispint(statusCode) && { statusCode }),
+        error: get(err, 'message') || 'fetch failed',
+    }
+}
+
+
+/**
+ * 找出作者專欄頁之各分類標題位置
  *
  * @param {String} html 輸入作者專欄頁HTML字串
- * @param {String} baseUrl 輸入網站根網址字串
- * @returns {Array} 回傳文章物件陣列，各物件為{aid,url,title,category}
+ * @returns {Array} 回傳依位置排序之分類物件陣列，各物件為{cat,pos}
  */
-function parseAuthorColumnPage(html, baseUrl) {
+function findAuthorCategories(html) {
 
     let cats = ['论文', '时评', '随笔', '著作', '演讲', '读书', '访谈', '未分类']
     let positions = []
@@ -89,7 +130,33 @@ function parseAuthorColumnPage(html, baseUrl) {
             positions.push({ cat, pos: m.index })
         }
     }
-    positions.sort((a, b) => a.pos - b.pos)
+
+    return positions.sort((a, b) => a.pos - b.pos)
+}
+
+
+//以下三者於解析得0筆時判斷是否確實沒有資料: 必要結構仍在且清單內無文章連結者才是;
+//必要結構不在者(站方對不存在之作者與主題回HTTP 200與空白內容)與清單內仍有文章連結者(寫法改變而解析不出)皆為抓取失敗
+let isAuthorColumnPage = (html) => {
+    let has = findAuthorCategories(html).length > 0 || hasElement(html, '[class*="thinktank-author-"]')
+    return has && !hasElement(html, '.thinktank-author-article-list a[href^="/data/"]')
+}
+let isSearchPage = (html) => hasElement(html, 'div.search_list') && !hasElement(html, 'div.search_list a')
+let isZhuantiPage = (html) => hasElement(html, 'div.tips, div.list_page') && !hasElement(html, 'a[href^="/data/"]')
+
+
+/**
+ * 解析作者專欄頁之文章清單
+ *
+ * 專欄頁以h3標記分類(论文、时评、随笔等), 分類區塊內為/data/<aid>.html之文章連結
+ *
+ * @param {String} html 輸入作者專欄頁HTML字串
+ * @param {String} baseUrl 輸入網站根網址字串
+ * @returns {Array} 回傳文章物件陣列，各物件為{aid,url,title,category}
+ */
+function parseAuthorColumnPage(html, baseUrl) {
+
+    let positions = findAuthorCategories(html)
     positions.push({ cat: null, pos: html.length })
 
     let items = []
@@ -99,7 +166,7 @@ function parseAuthorColumnPage(html, baseUrl) {
         let linkRe = /<a\s+href="\/data\/(\d+)\.html"[^>]*>([\s\S]*?)<\/a>/g
         let m
         while ((m = linkRe.exec(block)) !== null) {
-            let title = m[2].replace(/<[^>]+>/g, '').trim()
+            let title = decodeEntities(m[2].replace(/<[^>]+>/g, '')).trim()
             if (!title) {
                 continue
             }
@@ -141,7 +208,8 @@ function parseSearchResults(html, baseUrl) {
             continue
         }
         seen.add(m[1])
-        let raw = m[2]
+        //先解實體再切出作者與標題, 兩者皆只解一趟
+        let raw = decodeEntities(m[2])
         let idx = raw.indexOf('：')
         items.push({
             aid: m[1],
@@ -178,7 +246,7 @@ function parseZhuantiArticles(html, baseUrl) {
             continue
         }
         seen.add(mm[1])
-        let raw = mm[2].trim()
+        let raw = decodeEntities(mm[2]).trim()
         let idx = raw.indexOf('：')
         items.push({
             aid: mm[1],
@@ -214,14 +282,16 @@ function parseSearchTotalPages(html) {
 /**
  * 自動翻頁抓取全部列表頁
  *
- * 由第1頁解析總頁數後逐頁抓取, 頁間延遲1秒; 該頁無新項目即停止翻頁, 並以MAX_PAGES為安全上限
+ * 由第1頁解析總頁數後逐頁抓取, 頁間延遲1秒; 該頁無新項目即停止翻頁, 並以MAX_PAGES為安全上限;
+ * 該頁0筆且缺少必要結構者拋錯, 不當作沒有資料
  *
  * @param {Function} buildUrl 輸入回傳指定頁碼網址之函數
  * @param {Function} parser 輸入解析單頁HTML為項目陣列之函數
+ * @param {Function} isPage 輸入判斷單頁HTML是否有必要結構之函數
  * @param {Object} cfg 輸入已正規化之設定物件
  * @returns {Promise} 回傳Promise，resolve回傳{items,total_pages,pages_fetched}
  */
-async function fetchAllSearchPages(buildUrl, parser, cfg) {
+async function fetchAllSearchPages(buildUrl, parser, isPage, cfg) {
 
     let all = []
     let seen = new Set()
@@ -242,6 +312,9 @@ async function fetchAllSearchPages(buildUrl, parser, cfg) {
         }
 
         let items = parser(html, cfg.baseUrl)
+        if (items.length === 0 && !isPage(html)) {
+            throw newStructureError('可解析之文章清單')
+        }
         let fresh = items.filter((it) => !seen.has(it.aid))
         if (fresh.length === 0) {
             if (cfg.useShowLog) {
@@ -258,11 +331,44 @@ async function fetchAllSearchPages(buildUrl, parser, cfg) {
         if (page >= totalPages) {
             break
         }
-        await delay(cfg.pageDelayMs)
+        if (page < cfg.maxPages) {
+            await delay(cfg.pageDelayMs)
+        }
 
     }
 
     return { items: all, total_pages: totalPages, pages_fetched: pagesFetched }
+}
+
+
+/**
+ * 抓取並解析專欄作者清單, 失敗或解析得0位時拋錯
+ *
+ * @param {Object} cfg 輸入已正規化之設定物件
+ * @returns {Promise} 回傳Promise，resolve回傳作者物件陣列，各物件為{slug,name}
+ */
+async function loadAuthors(cfg) {
+
+    let html = await fetchWithRetry(`${cfg.baseUrl}/thinktank/`, cfg.optFetch)
+
+    let matches = [...html.matchAll(/href="\/thinktank\/([^"]+?)\.html"[^>]*>([^<]+)</g)]
+    let uniq = new Map()
+    for (let [, slug, rawName] of matches) {
+        let key = slug.toLowerCase()
+        if (uniq.has(key)) {
+            continue
+        }
+        let name = decodeEntities(rawName).split(/[，、]/)[0].trim()
+        if (!name || name.length > 30) {
+            continue
+        }
+        uniq.set(key, { slug, name })
+    }
+    if (uniq.size === 0) {
+        throw newStructureError('作者清單')
+    }
+
+    return [...uniq.values()]
 }
 
 
@@ -278,7 +384,7 @@ async function fetchAllSearchPages(buildUrl, parser, cfg) {
  * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，預設1000
  * @param {Integer} [opt.maxPages=50] 輸入翻頁上限正整數，上限為50，預設50
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
- * @returns {Promise} 回傳Promise，resolve回傳作者物件陣列，各物件為{slug,name}
+ * @returns {Promise} 回傳Promise，resolve回傳作者物件陣列，各物件為{slug,name}；抓取失敗或頁面解析不出任何作者時resolve回傳{status:'error',site,mode,fetched_at,error}
  * @example
  *
  * import { fetchAuthorsList } from './src/fetchAisixiang.mjs'
@@ -300,23 +406,12 @@ async function fetchAuthorsList(opt = {}) {
 
     let cfg = getCfg(opt)
 
-    let html = await fetchWithRetry(`${cfg.baseUrl}/thinktank/`, cfg.optFetch)
-
-    let matches = [...html.matchAll(/href="\/thinktank\/([^"]+?)\.html"[^>]*>([^<]+)</g)]
-    let uniq = new Map()
-    for (let [, slug, rawName] of matches) {
-        let key = slug.toLowerCase()
-        if (uniq.has(key)) {
-            continue
-        }
-        let name = rawName.split(/[，、]/)[0].trim()
-        if (!name || name.length > 30) {
-            continue
-        }
-        uniq.set(key, { slug, name })
+    try {
+        return await loadAuthors(cfg)
     }
-
-    return [...uniq.values()]
+    catch (err) {
+        return buildErrorResult('authors', {}, err)
+    }
 }
 
 
@@ -347,38 +442,12 @@ function lookupAuthor(authors, name) {
 
 
 /**
- * 抓取愛思想策展主題清單
+ * 抓取並解析策展主題清單, 失敗或解析得0個時拋錯
  *
- * 即時解析/zhuanti/頁面, 回傳約800個策展主題之id、名稱與分類(学科、事件、人物)
- *
- * @param {Object} [opt={}] 輸入設定物件，預設{}
- * @param {String} [opt.baseUrl='https://www.aisixiang.com'] 輸入網站根網址字串，供測試或改指向鏡像時覆寫
- * @param {Integer} [opt.timeout=30000] 輸入單次請求逾時毫秒整數，預設30000
- * @param {Integer} [opt.maxRetries=5] 輸入最大重試次數整數，預設5
- * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，預設1000
- * @param {Integer} [opt.maxPages=50] 輸入翻頁上限正整數，上限為50，預設50
- * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
+ * @param {Object} cfg 輸入已正規化之設定物件
  * @returns {Promise} 回傳Promise，resolve回傳主題物件陣列，各物件為{id,name,category}
- * @example
- *
- * import { fetchTopicsList } from './src/fetchAisixiang.mjs'
- *
- * let test = async () => {
- *
- *     let rs = await fetchTopicsList()
- *     console.log(rs.length, rs[0])
- *     // => 803 { id: '301', name: '大数据', category: '学科' }
- *
- * }
- * await test()
- *     .catch((err) => {
- *         console.log(err)
- *     })
- *
  */
-async function fetchTopicsList(opt = {}) {
-
-    let cfg = getCfg(opt)
+async function loadTopics(cfg) {
 
     let html = await fetchWithRetry(`${cfg.baseUrl}/zhuanti/`, cfg.optFetch)
 
@@ -400,15 +469,61 @@ async function fetchTopicsList(opt = {}) {
                 continue
             }
             seen.add(m[1])
-            let name = m[2].trim().replace(/^\[|\]$/g, '').trim()
+            let name = decodeEntities(m[2]).trim().replace(/^\[|\]$/g, '').trim()
             if (!name || name.length > 50) {
                 continue
             }
             topics.push({ id: m[1], name, category: cats[i].name })
         }
     }
+    if (topics.length === 0) {
+        throw newStructureError('主題清單')
+    }
 
     return topics
+}
+
+
+/**
+ * 抓取愛思想策展主題清單
+ *
+ * 即時解析/zhuanti/頁面, 回傳約800個策展主題之id、名稱與分類(学科、事件、人物)
+ *
+ * @param {Object} [opt={}] 輸入設定物件，預設{}
+ * @param {String} [opt.baseUrl='https://www.aisixiang.com'] 輸入網站根網址字串，供測試或改指向鏡像時覆寫
+ * @param {Integer} [opt.timeout=30000] 輸入單次請求逾時毫秒整數，預設30000
+ * @param {Integer} [opt.maxRetries=5] 輸入最大重試次數整數，預設5
+ * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，預設1000
+ * @param {Integer} [opt.maxPages=50] 輸入翻頁上限正整數，上限為50，預設50
+ * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
+ * @returns {Promise} 回傳Promise，resolve回傳主題物件陣列，各物件為{id,name,category}；抓取失敗或頁面解析不出任何主題時resolve回傳{status:'error',site,mode,fetched_at,error}
+ * @example
+ *
+ * import { fetchTopicsList } from './src/fetchAisixiang.mjs'
+ *
+ * let test = async () => {
+ *
+ *     let rs = await fetchTopicsList()
+ *     console.log(rs.length, rs[0])
+ *     // => 803 { id: '301', name: '大数据', category: '学科' }
+ *
+ * }
+ * await test()
+ *     .catch((err) => {
+ *         console.log(err)
+ *     })
+ *
+ */
+async function fetchTopicsList(opt = {}) {
+
+    let cfg = getCfg(opt)
+
+    try {
+        return await loadTopics(cfg)
+    }
+    catch (err) {
+        return buildErrorResult('topics', {}, err)
+    }
 }
 
 
@@ -440,7 +555,7 @@ function lookupTopic(topics, name) {
  * 抓取愛思想指定作者之文章清單
  *
  * 給name時先抓站方作者清單解析出slug再抓專欄頁(兩跳), 給slug則直接抓專欄頁;
- * 查無此作者或該欄頁0篇時仍回status為'success'且count為0, 並以message說明, 以與抓取失敗區分
+ * 查無此作者或該欄頁0篇時仍回status為'success'且count為0, 並以message說明; 抓取失敗或頁面缺少必要結構(含不存在之slug)時回status為'error'
  *
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {String} [opt.name] 輸入作者中文名字串，與slug擇一必填
@@ -451,7 +566,7 @@ function lookupTopic(topics, name) {
  * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，預設1000
  * @param {Integer} [opt.maxPages=50] 輸入翻頁上限正整數，上限為50，預設50
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
- * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,query,resolved,fetched_at,count,items}，name與slug皆未給時reject回傳錯誤物件
+ * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,query,resolved,fetched_at,count,items}，抓取或解析失敗時resolve回傳{status:'error',site,mode,query,fetched_at,error}，name與slug皆未給時reject回傳錯誤物件
  * @example
  *
  * import { fetchAuthorArticles } from './src/fetchAisixiang.mjs'
@@ -487,68 +602,73 @@ async function fetchAuthorArticles(opt = {}) {
         throw new Error('invalid opt.slug: must be a slug of letters, digits, _, - or . without ..')
     }
     if (!name && !slug) {
-        throw new Error('需要 name 或 slug')
+        throw new Error('invalid opt.name: must be a non-empty string when opt.slug is not given')
     }
 
     let resolved = null
-    let chineseName = name
-    let usedSlug = slug
+    let query = name || slug
 
-    if (!usedSlug) {
+    try {
 
-        if (cfg.useShowLog) {
-            process.stderr.write('[info] fetching authors list from /thinktank/ ...\n')
+        if (slug) {
+            resolved = { slug, url: `${cfg.baseUrl}/thinktank/${slug}.html` }
         }
-        let authors = await fetchAuthorsList(opt)
-        let author = lookupAuthor(authors, name)
-        if (!author) {
-            //抓到真實作者清單且確定無此作者, 屬成功查詢、結果0筆(非抓取失敗)
-            return {
-                status: 'success',
-                site: 'aisixiang',
-                mode: 'author',
-                query: name,
-                fetched_at: new Date().toISOString(),
-                authors_count: authors.length,
-                count: 0,
-                items: [],
-                message:
-                    `"${name}" 不在愛思想專欄作者清單中（共 ${authors.length} 位）。` +
-                    `尚無此作者文章（此為查詢成功的真實結果、0 筆，非抓取失敗）。` +
-                    `提醒：本函數不轉簡繁，呼叫端負責用站方登錄字形（通常是簡體）。`,
+        else {
+
+            if (cfg.useShowLog) {
+                process.stderr.write('[info] fetching authors list from /thinktank/ ...\n')
             }
+            let authors = await loadAuthors(cfg)
+            let author = lookupAuthor(authors, name)
+            if (!author) {
+                //抓到真實作者清單且確定無此作者, 屬成功查詢、結果0筆(非抓取失敗)
+                return {
+                    status: 'success',
+                    site: 'aisixiang',
+                    mode: 'author',
+                    query,
+                    fetched_at: new Date().toISOString(),
+                    authors_count: authors.length,
+                    count: 0,
+                    items: [],
+                    message:
+                        '此名稱不在愛思想專欄作者清單中，尚無此作者文章（此為查詢成功的真實結果、0 筆，非抓取失敗）。' +
+                        '提醒：本函數不轉簡繁，呼叫端負責用站方登錄字形（通常是簡體）。',
+                }
+            }
+
+            resolved = { slug: author.slug, url: `${cfg.baseUrl}/thinktank/${author.slug}.html`, name: author.name }
         }
 
-        usedSlug = author.slug
-        chineseName = chineseName || author.name
-        resolved = { slug: usedSlug, url: `${cfg.baseUrl}/thinktank/${usedSlug}.html`, name: author.name }
-    }
-    else {
-        resolved = { slug: usedSlug, url: `${cfg.baseUrl}/thinktank/${usedSlug}.html` }
-    }
+        let html = await fetchWithRetry(resolved.url, cfg.optFetch)
+        let items = parseAuthorColumnPage(html, cfg.baseUrl)
+        if (items.length === 0 && !isAuthorColumnPage(html)) {
+            throw newStructureError('可解析之專欄文章分類')
+        }
 
-    let html = await fetchWithRetry(resolved.url, cfg.optFetch)
-    let items = parseAuthorColumnPage(html, cfg.baseUrl)
+        let payload = {
+            status: 'success',
+            site: 'aisixiang',
+            mode: 'author',
+            query,
+            resolved,
+            fetched_at: new Date().toISOString(),
+            count: items.length,
+            items,
+        }
 
-    let payload = {
-        status: 'success',
-        site: 'aisixiang',
-        mode: 'author',
-        query: chineseName || usedSlug,
-        resolved,
-        fetched_at: new Date().toISOString(),
-        count: items.length,
-        items,
+        //命中作者欄頁(含slug捷徑)但該欄頁實際0篇文章, 加message讓呼叫端能區分「真的查清楚、就是0篇」與「抓取失敗」
+        if (items.length === 0) {
+            payload.message =
+                '已命中愛思想作者欄頁，但該欄頁目前 0 篇文章。' +
+                '此為查詢成功的真實結果（非抓取失敗）；若 slug 為手動指定，請確認 slug 是否正確。'
+        }
+
+        return payload
     }
-
-    //命中作者欄頁(含slug捷徑)但該欄頁實際0篇文章, 加message讓呼叫端能區分「真的查清楚、就是0篇」與「抓取失敗」
-    if (items.length === 0) {
-        payload.message =
-            `已命中愛思想作者欄頁（${resolved.url}）但該欄頁目前 0 篇文章。` +
-            `此為查詢成功的真實結果（非抓取失敗）；若 slug 為手動指定，請確認 slug 是否正確。`
+    catch (err) {
+        return buildErrorResult('author', { query, ...(resolved !== null && { resolved }) }, err)
     }
-
-    return payload
 }
 
 
@@ -565,7 +685,7 @@ async function fetchAuthorArticles(opt = {}) {
  * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，預設1000
  * @param {Integer} [opt.maxPages=50] 輸入翻頁上限正整數，上限為50，預設50
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
- * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,query,resolved,fetched_at,count,items}，keyword非有效字串時reject回傳錯誤物件
+ * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,query,resolved,fetched_at,count,items}，抓取或解析失敗時resolve回傳{status:'error',site,mode,query,fetched_at,error}，keyword非有效字串時reject回傳錯誤物件
  * @example
  *
  * import { fetchKeywordArticles } from './src/fetchAisixiang.mjs'
@@ -587,39 +707,46 @@ async function fetchKeywordArticles(keyword, opt = {}) {
 
     //check
     if (!isestr(keyword)) {
-        throw new Error('需要 keyword')
+        throw new Error('invalid keyword: must be a non-empty string')
     }
 
     let cfg = getCfg(opt)
 
     let buildUrl = (page) => `${cfg.baseUrl}/data/search?searchfield=keywords&keywords=${encodeURIComponent(keyword)}&page=${page}`
-    let { items, total_pages, pages_fetched } = await fetchAllSearchPages(buildUrl, parseSearchResults, cfg)
 
-    if (items.length === 0) {
+    try {
+
+        let { items, total_pages, pages_fetched } = await fetchAllSearchPages(buildUrl, parseSearchResults, isSearchPage, cfg)
+
+        if (items.length === 0) {
+            return {
+                status: 'success',
+                site: 'aisixiang',
+                mode: 'keyword',
+                query: keyword,
+                resolved: { search_url: buildUrl(1) },
+                fetched_at: new Date().toISOString(),
+                count: 0,
+                items: [],
+                message:
+                    '此關鍵字在愛思想無相關文章。' +
+                    '提醒：站方搜尋只認簡體，呼叫端負責簡體化；若已是簡體仍 0 筆，該主題可能無 tag 索引。',
+            }
+        }
+
         return {
             status: 'success',
             site: 'aisixiang',
             mode: 'keyword',
             query: keyword,
-            resolved: { search_url: buildUrl(1) },
+            resolved: { search_url: buildUrl(1), total_pages, pages_fetched },
             fetched_at: new Date().toISOString(),
-            count: 0,
-            items: [],
-            message:
-                `關鍵字 "${keyword}" 在愛思想無相關文章。` +
-                `提醒：站方搜尋只認簡體，呼叫端負責簡體化；若已是簡體仍 0 筆，該主題可能無 tag 索引。`,
+            count: items.length,
+            items,
         }
     }
-
-    return {
-        status: 'success',
-        site: 'aisixiang',
-        mode: 'keyword',
-        query: keyword,
-        resolved: { search_url: buildUrl(1), total_pages, pages_fetched },
-        fetched_at: new Date().toISOString(),
-        count: items.length,
-        items,
+    catch (err) {
+        return buildErrorResult('keyword', { query: keyword, resolved: { search_url: buildUrl(1) } }, err)
     }
 }
 
@@ -637,7 +764,7 @@ async function fetchKeywordArticles(keyword, opt = {}) {
  * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，預設1000
  * @param {Integer} [opt.maxPages=50] 輸入翻頁上限正整數，上限為50，預設50
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
- * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,query,resolved,fetched_at,count,items}，keyword非有效字串時reject回傳錯誤物件
+ * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,query,resolved,fetched_at,count,items}，抓取或解析失敗時resolve回傳{status:'error',site,mode,query,fetched_at,error}，keyword非有效字串時reject回傳錯誤物件
  * @example
  *
  * import { fetchTitleArticles } from './src/fetchAisixiang.mjs'
@@ -659,39 +786,46 @@ async function fetchTitleArticles(keyword, opt = {}) {
 
     //check
     if (!isestr(keyword)) {
-        throw new Error('需要 keyword')
+        throw new Error('invalid keyword: must be a non-empty string')
     }
 
     let cfg = getCfg(opt)
 
     let buildUrl = (page) => `${cfg.baseUrl}/data/search?searchfield=title&keywords=${encodeURIComponent(keyword)}&page=${page}`
-    let { items, total_pages, pages_fetched } = await fetchAllSearchPages(buildUrl, parseSearchResults, cfg)
 
-    if (items.length === 0) {
+    try {
+
+        let { items, total_pages, pages_fetched } = await fetchAllSearchPages(buildUrl, parseSearchResults, isSearchPage, cfg)
+
+        if (items.length === 0) {
+            return {
+                status: 'success',
+                site: 'aisixiang',
+                mode: 'title',
+                query: keyword,
+                resolved: { search_url: buildUrl(1) },
+                fetched_at: new Date().toISOString(),
+                count: 0,
+                items: [],
+                message:
+                    '此標題關鍵字在愛思想無相關文章。' +
+                    '提醒：站方搜尋只認簡體，呼叫端負責簡體化。',
+            }
+        }
+
         return {
             status: 'success',
             site: 'aisixiang',
             mode: 'title',
             query: keyword,
-            resolved: { search_url: buildUrl(1) },
+            resolved: { search_url: buildUrl(1), total_pages, pages_fetched },
             fetched_at: new Date().toISOString(),
-            count: 0,
-            items: [],
-            message:
-                `標題關鍵字 "${keyword}" 在愛思想無相關文章。` +
-                `提醒：站方搜尋只認簡體，呼叫端負責簡體化。`,
+            count: items.length,
+            items,
         }
     }
-
-    return {
-        status: 'success',
-        site: 'aisixiang',
-        mode: 'title',
-        query: keyword,
-        resolved: { search_url: buildUrl(1), total_pages, pages_fetched },
-        fetched_at: new Date().toISOString(),
-        count: items.length,
-        items,
+    catch (err) {
+        return buildErrorResult('title', { query: keyword, resolved: { search_url: buildUrl(1) } }, err)
     }
 }
 
@@ -700,7 +834,8 @@ async function fetchTitleArticles(keyword, opt = {}) {
  * 抓取愛思想指定策展主題之文章清單
  *
  * 給keyword時先抓站方主題清單解析出id再抓主題頁(兩跳), 給id則直接抓主題頁並自動翻頁全抓;
- * 查無此主題時仍回status為'success'且count為0, 並以message建議改用fetchKeywordArticles(本函數不自動轉向)
+ * 查無此主題時仍回status為'success'且count為0, 並以message建議改用fetchKeywordArticles(本函數不自動轉向);
+ * 抓取失敗或頁面缺少必要結構(含不存在之id)時回status為'error'
  *
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {String} [opt.keyword] 輸入主題名稱字串，與id擇一必填
@@ -711,7 +846,7 @@ async function fetchTitleArticles(keyword, opt = {}) {
  * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，預設1000
  * @param {Integer} [opt.maxPages=50] 輸入翻頁上限正整數，上限為50，預設50
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
- * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,query,resolved,fetched_at,count,items}，keyword與id皆未給時reject回傳錯誤物件
+ * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,query,resolved,fetched_at,count,items}，抓取或解析失敗時resolve回傳{status:'error',site,mode,query,fetched_at,error}，keyword與id皆未給時reject回傳錯誤物件
  * @example
  *
  * import { fetchTopicArticles } from './src/fetchAisixiang.mjs'
@@ -747,73 +882,76 @@ async function fetchTopicArticles(opt = {}) {
         throw new Error('invalid opt.id: must be a string of digits')
     }
     if (!keyword && !id) {
-        throw new Error('需要 keyword 或 id')
+        throw new Error('invalid opt.keyword: must be a non-empty string when opt.id is not given')
     }
 
-    let topicId = id
-    let topicName = keyword
     let resolved = null
+    let query = keyword || id
 
-    if (!topicId) {
+    try {
 
-        if (cfg.useShowLog) {
-            process.stderr.write('[info] fetching topics list from /zhuanti/ ...\n')
+        if (id) {
+            resolved = { id, url: `${cfg.baseUrl}/zhuanti/${id}.html` }
         }
-        let topics = await fetchTopicsList(opt)
-        let hit = lookupTopic(topics, keyword)
-        if (!hit) {
-            //抓到真實主題清單且確定不是策展主題, 屬成功查詢、結果0筆(非抓取失敗)
-            return {
-                status: 'success',
-                site: 'aisixiang',
-                mode: 'topic',
-                query: keyword,
-                fetched_at: new Date().toISOString(),
-                topics_count: topics.length,
-                count: 0,
-                items: [],
-                message:
-                    `"${keyword}" 不在愛思想策展主題清單中（共 ${topics.length} 個主題）。` +
-                    `建議改用 fetchKeywordArticles('${keyword}') 查 keyword tag 結果。` +
-                    `本函數不自動轉向，請呼叫端決定是否重試。`,
+        else {
+
+            if (cfg.useShowLog) {
+                process.stderr.write('[info] fetching topics list from /zhuanti/ ...\n')
+            }
+            let topics = await loadTopics(cfg)
+            let hit = lookupTopic(topics, keyword)
+            if (!hit) {
+                //抓到真實主題清單且確定不是策展主題, 屬成功查詢、結果0筆(非抓取失敗)
+                return {
+                    status: 'success',
+                    site: 'aisixiang',
+                    mode: 'topic',
+                    query,
+                    fetched_at: new Date().toISOString(),
+                    topics_count: topics.length,
+                    count: 0,
+                    items: [],
+                    message:
+                        '此名稱不在愛思想策展主題清單中。' +
+                        '建議改用 fetchKeywordArticles 查 keyword tag 結果。' +
+                        '本函數不自動轉向，請呼叫端決定是否重試。',
+                }
+            }
+
+            resolved = {
+                id: hit.id,
+                name: hit.name,
+                category: hit.category,
+                url: `${cfg.baseUrl}/zhuanti/${hit.id}.html`,
             }
         }
 
-        topicId = hit.id
-        topicName = hit.name
-        resolved = {
-            id: topicId,
-            name: hit.name,
-            category: hit.category,
-            url: `${cfg.baseUrl}/zhuanti/${topicId}.html`,
+        let buildUrl = (page) => `${resolved.url}?page=${page}`
+        let { items, total_pages, pages_fetched } = await fetchAllSearchPages(buildUrl, parseZhuantiArticles, isZhuantiPage, cfg)
+
+        let payload = {
+            status: 'success',
+            site: 'aisixiang',
+            mode: 'topic',
+            query,
+            resolved: { ...resolved, total_pages, pages_fetched },
+            fetched_at: new Date().toISOString(),
+            count: items.length,
+            items,
         }
-    }
-    else {
-        resolved = { id: topicId, url: `${cfg.baseUrl}/zhuanti/${topicId}.html` }
-    }
 
-    let buildUrl = (page) => `${cfg.baseUrl}/zhuanti/${topicId}.html?page=${page}`
-    let { items, total_pages, pages_fetched } = await fetchAllSearchPages(buildUrl, parseZhuantiArticles, cfg)
+        //命中主題(含id捷徑)但該主題頁實際0篇文章, 加message讓呼叫端能區分「真的查清楚、就是0篇」與「抓取失敗」
+        if (items.length === 0) {
+            payload.message =
+                '已命中愛思想策展主題，但該主題頁目前 0 篇文章。' +
+                '此為查詢成功的真實結果（非抓取失敗）；若需更多結果可改用 fetchKeywordArticles 查 keyword tag。'
+        }
 
-    let payload = {
-        status: 'success',
-        site: 'aisixiang',
-        mode: 'topic',
-        query: topicName || topicId,
-        resolved: { ...resolved, total_pages, pages_fetched },
-        fetched_at: new Date().toISOString(),
-        count: items.length,
-        items,
+        return payload
     }
-
-    //命中主題(含id捷徑)但該主題頁實際0篇文章, 加message讓呼叫端能區分「真的查清楚、就是0篇」與「抓取失敗」
-    if (items.length === 0) {
-        payload.message =
-            `已命中愛思想策展主題（${resolved.url}）但該主題頁目前 0 篇文章。` +
-            `此為查詢成功的真實結果（非抓取失敗）；若需更多結果可改用 fetchKeywordArticles 查 keyword tag。`
+    catch (err) {
+        return buildErrorResult('topic', { query, ...(resolved !== null && { resolved }) }, err)
     }
-
-    return payload
 }
 
 
@@ -832,7 +970,7 @@ async function fetchTopicArticles(opt = {}) {
  * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，預設1000
  * @param {Integer} [opt.maxPages=50] 輸入翻頁上限正整數，上限為50，預設50
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
- * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,url,title,chars,markdown}，aid與url皆未給或解析失敗時reject回傳錯誤物件
+ * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,url,title,chars,markdown}，抓取或解析失敗時resolve回傳{status:'error',site,mode,url,fetched_at,error}，aid與url皆未給時reject回傳錯誤物件
  * @example
  *
  * import { fetchArticle } from './src/fetchAisixiang.mjs'
@@ -869,14 +1007,23 @@ async function fetchArticle(opt = {}) {
     }
     let targetUrl = aid ? `${cfg.baseUrl}/data/${aid}.html` : url
     if (!targetUrl) {
-        throw new Error('需要 aid 或 url')
+        throw new Error('invalid opt.aid: must be a string of digits when opt.url is not given')
     }
 
-    let html = await fetchWithRetry(targetUrl, cfg.optFetch)
-    let titleRaw = extractTitle(html)
-    let contentHtml = extractDivContent(html, 'article-content')
-    if (!titleRaw || !contentHtml) {
-        throw new Error(`解析失敗：title=${!!titleRaw}, content=${!!contentHtml}`)
+    let titleRaw = null
+    let contentHtml = null
+    try {
+        let html = await fetchWithRetry(targetUrl, cfg.optFetch)
+        titleRaw = extractTitle(html)
+        contentHtml = extractDivContent(html, 'article-content')
+        if (!titleRaw || !contentHtml) {
+            let err = new Error(`解析失敗：title=${!!titleRaw}, content=${!!contentHtml}`)
+            err.reason = REASON_STRUCTURE
+            throw err
+        }
+    }
+    catch (err) {
+        return buildErrorResult('fetch', { url: targetUrl }, err)
     }
 
     let body = htmlToMarkdown(contentHtml)

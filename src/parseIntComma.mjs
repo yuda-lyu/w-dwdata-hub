@@ -1,3 +1,4 @@
+import isstr from 'wsemi/src/isstr.mjs'
 import iseint from 'wsemi/src/iseint.mjs'
 
 
@@ -20,7 +21,7 @@ import iseint from 'wsemi/src/iseint.mjs'
 function parseIntComma(str) {
 
     //check, 該類API之數值欄位偶為number, 原樣回傳
-    if (typeof str !== 'string') {
+    if (!isstr(str)) {
         return str
     }
 

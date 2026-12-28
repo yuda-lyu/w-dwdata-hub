@@ -1,6 +1,7 @@
 import assert from 'assert'
 import fetchWithRetry from '../src/fetchWithRetry.mjs'
 import serverForTest from './tools/serverForTest.mjs'
+import offlineFetch from './tools/offlineFetch.mjs'
 
 
 describe('fetchWithRetry', function() {
@@ -141,13 +142,23 @@ describe('fetchWithRetry', function() {
     })
 
     it('連線不到之埠號視為網路層錯誤並重試', async function() {
+        //取一個已關閉之本機埠(fetch對少數固定埠如1直接拒絕而不連線), 並驗執行次數為maxRetries+1
+        let s = await serverForTest()
+        let url = s.url('/abc')
+        await s.close()
+        let of = offlineFetch()
         let e = null
-        await fetchWithRetry('http://127.0.0.1:1/abc', { ...optFast, maxRetries: 1, timeout: 2000 })
-            .catch((err) => {
-                e = err
-            })
-        let r = e !== null
-        let rr = true
+        try {
+            await fetchWithRetry(url, { ...optFast, maxRetries: 1, timeout: 2000 })
+                .catch((err) => {
+                    e = err
+                })
+        }
+        finally {
+            of.restore()
+        }
+        let r = [of.urls, e.cause.code]
+        let rr = [[url, url], 'ECONNREFUSED']
         assert.strict.deepEqual(r, rr)
     })
 
