@@ -5,6 +5,7 @@ import delay from 'wsemi/src/delay.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
 import fetchWithRetry from './fetchWithRetry.mjs'
 import getOptFetch from './getOptFetch.mjs'
+import toOneLine from './toOneLine.mjs'
 import { maskUrlInText } from './maskUrl.mjs'
 
 
@@ -88,7 +89,7 @@ async function fetchMoneydj(opt = {}) {
     let onPageFail = rd('onPageFail', null, isfun, 'a function', 'null')
 
     //optFetch
-    let optFetch = getOptFetch(opt, DFLT)
+    let optFetch = getOptFetch(opt, DFLT, 'fetchMoneydj')
     let useShowLog = optFetch.useShowLog
 
     //pageDelayMs, 固定頁間延遲毫秒, 0代表不延遲, 未給或無效時採隨機延遲
@@ -115,11 +116,12 @@ async function fetchMoneydj(opt = {}) {
             let $link = $row.find('td').eq(1).find('a')
 
             if (timeText && REG_TIME.test(timeText) && $link.length > 0) {
-                let title = $link.attr('title') || $link.text().trim()
+                let title = toOneLine($link.attr('title') || $link.text())
                 let linkRel = $link.attr('href')
                 if (linkRel) {
                     let link = linkRel.startsWith('http') ? linkRel : domain + linkRel
-                    newsItems.push({ time: timeText, title, link })
+                    //time, 日期與時間之間固定一個空白
+                    newsItems.push({ time: timeText.replace(/\s+/g, ' '), title, link })
                 }
             }
 
@@ -145,7 +147,9 @@ async function fetchMoneydj(opt = {}) {
             }
             continue
         }
-        allNewsItems = allNewsItems.concat(items)
+        for (let item of items) {
+            allNewsItems.push(item)
+        }
 
         if (onPageDone !== null) {
             await onPageDone(i, items.length, totalPages)

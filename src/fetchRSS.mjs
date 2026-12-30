@@ -9,6 +9,13 @@ import fetchWithRetry from './fetchWithRetry.mjs'
 import getOptFetch from './getOptFetch.mjs'
 import toDatetimeUTC8 from './toDatetimeUTC8.mjs'
 import stripHtml from './stripHtml.mjs'
+import toOneLine from './toOneLine.mjs'
+import decodeXml from './decodeXml.mjs'
+import warnUnusedDelay from './warnUnusedDelay.mjs'
+
+
+//警告訊息之前綴
+let TAG = 'w-dwdata-hub fetchRSS'
 
 
 //本函數之預設抓取設定, 因YouTube等站台之RSS會回傳暫時性404故將404納入重試範圍
@@ -20,6 +27,25 @@ let DFLT = {
     maxDelayMs: 15000,
     retryStatus: [404],
     label: 'fetch-rss',
+}
+
+
+/**
+ * 提示回應所標示之編碼無法辨認
+ *
+ * 訊息為固定詞彙, 不含遠端所給之標籤; 輸出函數拋錯或其回傳之Promise失敗者忽略, 不影響抓取結果
+ *
+ * @param {Function|null} funLog 輸入訊息輸出函數，null代表用console.warn
+ */
+function warnUnknownCharset(funLog) {
+    let msg = `[${TAG}] unknown charset in response, using utf-8`
+    try {
+        let r = funLog === null ? console.warn(msg) : funLog(msg, { fn: TAG, reason: 'unknown', key: 'charset' })
+        Promise.resolve(r).catch(() => {})
+    }
+    catch (err) {
+        //忽略
+    }
 }
 
 
@@ -97,7 +123,10 @@ async function getXml(rssUrl, method, cfg) {
  * 此時可指定opt.method為'curl'改走系統curl, 或'auto'先curl失敗再退回fetch;
  * curl模式下公開網址轉址至內網或保留位址者不取回, reject之錯誤物件其reason為'internal-address', 'auto'遇此亦不退回fetch(給定之網址本身在內網者不設限; 規則見w-fetch-web);
  * curl模式需系統PATH內有curl, 且重試退避由w-fetch-web內建(3至15秒線性),
- * opt之baseDelayMs、maxDelayMs與retryStatus於curl模式不生效, 極短之feed(小於100字元)會被curl模式判為empty-response
+ * opt之baseDelayMs、maxDelayMs與retryStatus於curl模式不生效, 極短之feed(小於100字元)會被curl模式判為empty-response;
+ *
+ * 編碼(fetch模式)依序取自BOM、HTTP標頭Content-Type之charset、XML宣告之encoding, 皆無或標籤無法辨認者為UTF-8;
+ * curl模式一律以UTF-8解碼, 非UTF-8之訂閱源(如GBK、Big5)須用fetch模式
  *
  * @param {String} rssUrl 輸入RSS網址字串，須為http或https
  * @param {Object} [opt={}] 輸入設定物件，預設{}
@@ -139,7 +168,7 @@ async function fetchRSS(rssUrl, opt = {}) {
     }
 
     //rd, 非一般物件、讀取拋錯、非預期之值皆視為未給而取預設
-    let rd = getOptReader('w-dwdata-hub fetchRSS', opt)
+    let rd = getOptReader(TAG, opt)
 
     //method
     let method = rd.enum('method', 'fetch', ['fetch', 'curl', 'auto'], 'one of fetch, curl or auto')
@@ -147,15 +176,27 @@ async function fetchRSS(rssUrl, opt = {}) {
     //withContent
     let withContent = rd('withContent', false, isbol, 'a boolean', 'false')
 
-    //xml
-    let xml = await getXml(rssUrl, method, getOptFetch(opt, DFLT))
+    //curl模式之重試延遲由w-fetch-web內建, 給了只提示
+    if (method === 'curl') {
+        warnUnusedDelay(rd)
+    }
+
+    //decode, 由BOM、標頭與XML宣告判定編碼
+    let decode = (ab, contentType) => decodeXml(ab, contentType, () => {
+        if (rd.debug) {
+            warnUnknownCharset(rd.funLog)
+        }
+    })
+
+    //xml, 解碼後之字串直接交剖析器(剖析器不依XML宣告再轉一次)
+    let xml = await getXml(rssUrl, method, { ...getOptFetch(opt, DFLT, 'fetchRSS'), decode })
 
     //feed
     let parser = new Parser()
     let feed = await parser.parseString(xml)
 
     //feedFrom
-    let feedFrom = String(get(feed, 'title', '') || '').trim()
+    let feedFrom = toOneLine(String(get(feed, 'title', '') || ''))
 
     //items
     let items = get(feed, 'items')
@@ -168,9 +209,9 @@ async function fetchRSS(rssUrl, opt = {}) {
         let r = {
             url: String(get(item, 'link', '') || '').trim(),
             time: toDatetimeUTC8(get(item, 'isoDate', '') || get(item, 'pubDate', '')),
-            title: String(get(item, 'title', '') || '').trim(),
+            title: toOneLine(String(get(item, 'title', '') || '')),
             description: String(get(item, 'contentSnippet', '') || get(item, 'summary', '') || '').trim(),
-            from: String(get(item, 'creator', '') || feedFrom).trim(),
+            from: toOneLine(String(get(item, 'creator', '') || feedFrom)),
         }
 
         //content, 取feed內嵌全文, 依content:encoded、content、summary、description優先序

@@ -38,7 +38,7 @@ let DFLT = {
  * @param {Integer} [opt.baseDelayMs=5000] 輸入重試之線性退避基礎毫秒整數，預設5000
  * @param {Integer} [opt.maxDelayMs=30000] 輸入重試之線性退避上限毫秒整數，預設30000
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
- * @returns {Promise} 回傳Promise，resolve回傳證交所API原始資料物件，內含fields與data等欄位，日期無效、API回傳非OK或指定日無交易資料時reject回傳錯誤物件
+ * @returns {Promise} 回傳Promise，resolve回傳證交所API原始資料物件，單一股票者內含fields與data等欄位，全市場者內含tables陣列，日期無效、API回傳非OK、缺少data或tables陣列、或指定日無交易資料時reject回傳錯誤物件
  * @example
  *
  * import fetchTwseStock from './src/fetchTwseStock.mjs'
@@ -76,7 +76,7 @@ async function fetchTwseStock(dateStr, stockCode, opt = {}) {
     let baseUrl = rd('baseUrl', BASE_URL, isestr, 'a non-empty string', BASE_URL).replace(/\/+$/, '')
 
     //optFetch
-    let optFetch = getOptFetch(opt, DFLT)
+    let optFetch = getOptFetch(opt, DFLT, 'fetchTwseStock')
     let useShowLog = optFetch.useShowLog
 
     //url
@@ -102,9 +102,17 @@ async function fetchTwseStock(dateStr, stockCode, opt = {}) {
         throw new Error(`TWSE API returned: ${get(data, 'stat')}`)
     }
 
+    //check, stat為OK而缺主要資料陣列者(如格式變更)不視為成功: 單一股票為data, 全市場為tables
+    if (isSingleStock && !Array.isArray(data.data)) {
+        throw new Error('TWSE 個股資料缺少 data 陣列，可能 API 格式變更')
+    }
+    if (!isSingleStock && !Array.isArray(data.tables)) {
+        throw new Error('TWSE 全市場資料缺少 tables 陣列，可能 API 格式變更')
+    }
+
     //STOCK_DAY回傳整月資料, 呼叫者既已指定單一日期則過濾為該日單筆
     //保留原欄位結構(fields/data/title等), 僅替換data為篩選後陣列
-    if (isSingleStock && Array.isArray(data.data)) {
+    if (isSingleStock) {
         if (!data.data.every((row) => Array.isArray(row))) {
             throw new Error('TWSE 個股資料含非陣列之列，可能 API 格式變更')
         }

@@ -3,6 +3,7 @@ import isbol from 'wsemi/src/isbol.mjs'
 import isstr from 'wsemi/src/isstr.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import iseint from 'wsemi/src/iseint.mjs'
+import isfun from 'wsemi/src/isfun.mjs'
 import isobj from 'wsemi/src/isobj.mjs'
 import ispint from 'wsemi/src/ispint.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
@@ -108,6 +109,12 @@ async function fetchOnce(url, cfg) {
 
         //check, node內建fetch不會因HTTP非2xx而拋錯, 需自行檢核
         if (!res.ok) {
+
+            //取消未讀之本文, 否則該連線須待回收才釋放; 不等待其完成, 失敗亦不取代HTTP錯誤
+            if (res.body) {
+                res.body.cancel().catch(() => {})
+            }
+
             let err = new Error(`HTTP ${res.status} ${res.statusText}`.trim())
             err.statusCode = res.status
             err.url = url
@@ -121,6 +128,10 @@ async function fetchOnce(url, cfg) {
 
         //text
         if (cfg.responseType === 'text') {
+            if (cfg.decode !== null) {
+                //編碼須由回應內容判定者(如XML), 由呼叫端給解碼函數
+                return cfg.decode(await res.arrayBuffer(), res.headers.get('content-type') || '')
+            }
             if (cfg.encoding !== '') {
                 //指定編碼(如big5)時需自行解碼, res.text()一律以utf-8解碼
                 let ab = await res.arrayBuffer()
@@ -162,6 +173,7 @@ async function fetchOnce(url, cfg) {
  * @param {String} [opt.body=null] 輸入請求主體字串，預設null代表無主體
  * @param {String} [opt.responseType='json'] 輸入回應解析方式字串，可為'json'、'text'、'arrayBuffer'，預設'json'
  * @param {String} [opt.encoding=''] 輸入responseType為'text'時之解碼字串，例如'big5'，預設''代表utf-8
+ * @param {Function} [opt.decode=null] 輸入responseType為'text'時之解碼函數(ab,contentType)，ab為回應本文之ArrayBuffer，contentType為標頭Content-Type字串(未給為'')，須回傳字串，給此者不採opt.encoding，預設null
  * @param {Integer} [opt.timeout=30000] 輸入單次請求逾時毫秒整數，須為1至2147483647，預設30000
  * @param {Integer} [opt.maxRetries=10] 輸入最大重試次數整數，須為0至4294967295，含初始共執行maxRetries+1次，預設10
  * @param {Integer} [opt.baseDelayMs=5000] 輸入線性退避之基礎毫秒整數，須為1至2147483647，預設5000
@@ -220,6 +232,9 @@ async function fetchWithRetry(url, opt = {}) {
     //encoding
     let encoding = rd('encoding', '', isestr, 'a non-empty string', 'utf-8')
 
+    //decode
+    let decode = rd('decode', null, isfun, 'a function', 'null')
+
     //timeout, maxRetries, baseDelayMs, maxDelayMs
     let timeout = rd.int('timeout', DEFAULT_TIMEOUT_MS, SPEC_TIMER, DESC_TIMER)
     let maxRetries = rd.int('maxRetries', DEFAULT_MAX_RETRIES, SPEC_COUNT, DESC_COUNT)
@@ -236,7 +251,7 @@ async function fetchWithRetry(url, opt = {}) {
     let useShowLog = rd('useShowLog', true, isbol, 'a boolean', 'true')
 
     //cfg
-    let cfg = { method, headers, body, responseType, encoding, timeout }
+    let cfg = { method, headers, body, responseType, encoding, decode, timeout }
 
     //pmRetry, 僅可重試之錯誤才重試, 最後一次之錯誤原樣reject
     return pmRetry(() => fetchOnce(url, cfg), {

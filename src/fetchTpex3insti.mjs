@@ -137,7 +137,7 @@ async function fetchTpex3insti(dateStr, stockCodes, opt = {}) {
     let baseUrl = rd('baseUrl', BASE_URL, isestr, 'a non-empty string', BASE_URL).replace(/\/+$/, '')
 
     //optFetch
-    let optFetch = getOptFetch(opt, DFLT)
+    let optFetch = getOptFetch(opt, DFLT, 'fetchTpex3insti')
     let useShowLog = optFetch.useShowLog
 
     //url
@@ -180,6 +180,7 @@ async function fetchTpex3insti(dateStr, stockCodes, opt = {}) {
     assertTpexFieldShape(fields)
 
     //processedData
+    let codes = new Set(targetCodes)
     let processedData = rawData
         .map((row) => {
             let obj = {}
@@ -192,7 +193,7 @@ async function fetchTpex3insti(dateStr, stockCodes, opt = {}) {
             })
             return obj
         })
-        .filter((item) => targetCodes.length === 0 || targetCodes.includes(item['代號']))
+        .filter((item) => codes.size === 0 || codes.has(item['代號']))
 
     if (useShowLog) {
         console.log(`Fetched ${processedData.length} records.`)

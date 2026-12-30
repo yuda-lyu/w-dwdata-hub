@@ -2,6 +2,9 @@ import assert from 'assert'
 import http from 'http'
 import fetchRSS from '../src/fetchRSS.mjs'
 import serverForTest from './tools/serverForTest.mjs'
+import serveWith from './tools/serveWith.mjs'
+import encodeBig5 from './tools/encodeBig5.mjs'
+import captureLogs from './tools/captureLogs.mjs'
 
 
 describe('fetchRSS', function() {
@@ -59,6 +62,19 @@ describe('fetchRSS', function() {
             },
         ]
         assert.strict.deepEqual(r, rr)
+    })
+
+    it('項目缺標題、作者、描述與時間, 且訂閱源缺標題者, 各欄為空字串', async function() {
+        let sv = await serveWith((req, res) => {
+            res.end('<rss version="2.0"><channel><item><link>https://rss.example/1</link></item></channel></rss>')
+        })
+        try {
+            let r = await fetchRSS(sv.url('/feed.xml'), { maxRetries: 0, useShowLog: false })
+            assert.strict.deepEqual(r, [{ url: 'https://rss.example/1', time: '', title: '', description: '', from: '' }])
+        }
+        finally {
+            await sv.close()
+        }
     })
 
     it('HTTP 404納入重試範圍, 含初始共執行maxRetries+1次', async function() {
@@ -180,7 +196,7 @@ describe('fetchRSS', function() {
                 return new Response('<rss version="2.0"><channel><title>t</title></channel></rss>')
             }
             for (let method of ['curl', 'auto']) {
-                await fetchRSS('http://feed.example.com/rss', { method, maxRetries: 0, useShowLog: false })
+                await fetchRSS('http://feed.invalid/rss', { method, maxRetries: 0, useShowLog: false })
                     .then(() => {
                         r.push('resolved')
                     })
@@ -203,7 +219,93 @@ describe('fetchRSS', function() {
             proxy.close()
         }
         assert.strict.deepEqual(r, ['internal-address', 'internal-address'])
-        assert.strict.deepEqual(hits, ['proxy http://feed.example.com/rss', 'proxy http://feed.example.com/rss'])
+        assert.strict.deepEqual(hits, ['proxy http://feed.invalid/rss', 'proxy http://feed.invalid/rss'])
+    })
+
+    describe('訂閱源之編碼(method為fetch)', function() {
+
+        //feed, 以指定之宣告與「標題」位元組組成RSS
+        let feed = (decl, title) => Buffer.concat([
+            Buffer.from(`${decl}<rss version="2.0"><channel><title>`, 'latin1'), title,
+            Buffer.from('</title><item><title>'), title,
+            Buffer.from('</title><link>http://a.example/1</link></item></channel></rss>'),
+        ])
+        let decl = (label) => `<?xml version="1.0" encoding="${label}"?>`
+        let GBK = Buffer.from([0xD6, 0xD0, 0xCE, 0xC4])
+        let SJIS = Buffer.from([0x93, 0xFA, 0x96, 0x7B])
+
+        //utf16, 帶BOM之UTF-16
+        let utf16 = (text, isBig) => {
+            let b = Buffer.from(`\uFEFF${text}`, 'utf16le')
+            return isBig ? b.swap16() : b
+        }
+
+        //get, 由本機伺服器回應指定內容與標頭後抓取, 回傳[各篇標題與來源, 提示]
+        let get = async (body, contentType, opt = {}) => {
+            let sv = await serveWith((req, res) => {
+                res.writeHead(200, contentType ? { 'Content-Type': contentType } : {})
+                res.end(body)
+            })
+            try {
+                let msgs = []
+                let t = await fetchRSS(sv.url('/feed.xml'), { maxRetries: 0, useShowLog: false, funLog: (m) => msgs.push(m), ...opt })
+                return [t.map((v) => [v.title, v.from]), msgs]
+            }
+            finally {
+                await sv.close()
+            }
+        }
+
+        //[說明, 內容, Content-Type, 標題]
+        let cases = [
+            ['GBK, 標頭與宣告皆標示', feed(decl('GBK'), GBK), 'application/xml; charset=GBK', '中文'],
+            ['GBK, 只有宣告', feed(decl('gb2312'), GBK), 'application/xml', '中文'],
+            ['Big5, 只有標頭', feed('<?xml version="1.0"?>', encodeBig5('標題')), 'text/xml; charset=big5', '標題'],
+            ['Shift_JIS, 只有宣告且無Content-Type', feed(decl('Shift_JIS'), SJIS), '', '日本'],
+            ['UTF-16LE帶BOM', utf16(feed(decl('UTF-16'), Buffer.from('標題')).toString('utf8'), false), 'application/xml', '標題'],
+            ['UTF-16BE帶BOM', utf16(feed(decl('UTF-16'), Buffer.from('標題')).toString('utf8'), true), 'application/xml; charset=utf-8', '標題'],
+            ['標頭與宣告不一致時以標頭為準', feed(decl('UTF-8'), GBK), 'text/xml; charset=gbk', '中文'],
+            ['已為UTF-8而宣告為其他編碼者, 剖析器不再轉一次', feed(decl('GBK'), Buffer.from('標題')), 'text/xml; charset=utf-8', '標題'],
+            ['皆未標示者為UTF-8', feed('', Buffer.from('標題')), 'application/xml', '標題'],
+        ]
+
+        for (let [title, body, contentType, rr] of cases) {
+            it(title, async function() {
+                assert.strict.deepEqual(await get(body, contentType, { debug: true }), [[[rr, rr]], []])
+            })
+        }
+
+        it('標籤無法辨認者以UTF-8處理, opt.debug為true時提示固定詞彙而不含該標籤, 輸出函數拋錯者不影響結果', async function() {
+            let body = feed(decl('x-secret'), Buffer.from('標題'))
+            let msg = '[w-dwdata-hub fetchRSS] unknown charset in response, using utf-8'
+            assert.strict.deepEqual(await get(body, '', { debug: true }), [[['標題', '標題']], [msg]])
+            assert.strict.deepEqual(await get(body, '', {}), [[['標題', '標題']], []])
+            let n = 0
+            let t = await captureLogs(() => get(body, '', {
+                debug: true,
+                funLog: () => {
+                    n++
+                    throw new Error('log-x')
+                },
+            }))
+            assert.strict.deepEqual([t.error, t.value[0], n], [null, [['標題', '標題']], 1])
+            let infos = []
+            await get(body, '', { debug: true, funLog: (m, info) => infos.push(info) })
+            assert.strict.deepEqual(infos, [{ fn: 'w-dwdata-hub fetchRSS', reason: 'unknown', key: 'charset' }])
+            let t2 = await captureLogs(() => get(body, '', { debug: true, funLog: undefined }))
+            assert.strict.deepEqual([t2.error, t2.lines], [null, [msg]])
+            let t3 = await captureLogs(() => get(body, '', { debug: true, funLog: () => Promise.reject(new Error('log-y')) }))
+            assert.strict.deepEqual([t3.error, t3.unhandled], [null, []])
+        })
+
+        it('method為auto而退回fetch者亦依編碼解碼', async function() {
+            //小於100字元之內容使curl路徑判為空回應而退回fetch
+            let body = Buffer.concat([Buffer.from('<rss version="2"><channel><item><title>'), GBK, Buffer.from('</title></item></channel></rss>')])
+            assert.ok(body.length < 100)
+            let [t] = await get(body, 'text/xml; charset=gbk', { method: 'auto' })
+            assert.strict.deepEqual(t.map((v) => v[0]), ['中文'])
+        })
+
     })
 
     it('method非法值一律退回預設fetch行為', async function() {

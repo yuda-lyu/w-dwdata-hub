@@ -11,6 +11,7 @@ import fetchTwDataHoliday from '../src/fetchTwDataHoliday.mjs'
 import { fetchAuthorArticles as aisixiangAuthor, fetchTopicArticles as aisixiangTopic, fetchArticle as aisixiangArticle } from '../src/fetchAisixiang.mjs'
 import { KNOWN_TOPICS, fetchAuthorArticles as guanchaAuthor, fetchTopicArticles as guanchaTopic } from '../src/fetchGuancha.mjs'
 import serverForTest from './tools/serverForTest.mjs'
+import serveWith from './tools/serveWith.mjs'
 import offlineFetch from './tools/offlineFetch.mjs'
 
 
@@ -204,6 +205,46 @@ describe('unit-inputGuards', function() {
             let r = KNOWN_TOPICS.filter((t) => !/^[A-Za-z0-9_·-]+$/.test(t.slug))
             assert.strict.deepEqual(r, [])
         })
+
+    })
+
+    describe('二擇一之識別選項同時給', function() {
+
+        //[名稱, 函數, 兩鍵之有效值, 訊息]
+        let cases = [
+            ['fetchAisixiang.fetchAuthorArticles', aisixiangAuthor, { name: '葛兆光', slug: 'gezhaoguang' }, 'invalid opt.name: must not be given together with opt.slug'],
+            ['fetchAisixiang.fetchTopicArticles', aisixiangTopic, { keyword: '大数据', id: '301' }, 'invalid opt.keyword: must not be given together with opt.id'],
+            ['fetchAisixiang.fetchArticle', aisixiangArticle, { aid: '146669', url: 'http://127.0.0.1:1/data/1.html' }, 'invalid opt.aid: must not be given together with opt.url'],
+            ['fetchGuancha.fetchAuthorArticles', guanchaAuthor, { name: '安生', slug: 'AnSheng' }, 'invalid opt.name: must not be given together with opt.slug'],
+            ['fetchGuancha.fetchTopicArticles', guanchaTopic, { name: '军事', slug: 'CaiJing' }, 'invalid opt.name: must not be given together with opt.slug'],
+        ]
+
+        for (let [name, fn, ids, msg] of cases) {
+
+            it(`${name}: 兩者皆為有效字串時reject固定訊息, 且不發出請求; 其一非有效字串者視為未給`, async function() {
+                let sv = await serveWith(() => '<html></html>')
+                try {
+                    let o = { ...opt, baseUrl: sv.url(''), pageDelayMs: 0, maxPages: 1 }
+                    let [k1, k2] = Object.keys(ids)
+                    let r = [await msgOf(fn({ ...o, ...ids }))]
+                    //格式不符之識別同時給者亦以同時給為先
+                    r.push(await msgOf(fn({ ...o, ...ids, [k2]: '../x' })))
+                    assert.strict.deepEqual(r, [msg, msg])
+                    assert.strict.deepEqual(sv.paths, [])
+                    for (let v of ['', null, undefined, 5]) {
+                        assert.ok(await msgOf(fn({ ...o, ...ids, [k1]: v, url: k2 === 'url' ? sv.url('/x') : undefined })) !== msg)
+                        if (k2 !== 'url') {
+                            assert.ok(await msgOf(fn({ ...o, ...ids, [k2]: v })) !== msg)
+                        }
+                    }
+                    assert.ok(sv.paths.length > 0, '前提: 只給一種者會發出請求')
+                }
+                finally {
+                    await sv.close()
+                }
+            })
+
+        }
 
     })
 

@@ -70,7 +70,7 @@ async function fetchTwseT86(dateStr, stockCodes, opt = {}) {
     let baseUrl = rd('baseUrl', BASE_URL, isestr, 'a non-empty string', BASE_URL).replace(/\/+$/, '')
 
     //optFetch
-    let optFetch = getOptFetch(opt, DFLT)
+    let optFetch = getOptFetch(opt, DFLT, 'fetchTwseT86')
     let useShowLog = optFetch.useShowLog
 
     //url
@@ -121,7 +121,8 @@ async function fetchTwseT86(dateStr, stockCodes, opt = {}) {
         if (!codeField) {
             throw new Error('無法篩選個股：API 回應中找不到證券代號欄位')
         }
-        parsedData = parsedData.filter((item) => targetCodes.includes(item[codeField]))
+        let codes = new Set(targetCodes)
+        parsedData = parsedData.filter((item) => codes.has(item[codeField]))
     }
 
     if (useShowLog) {

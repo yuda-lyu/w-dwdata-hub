@@ -35,6 +35,7 @@ describe('unit-fetchMops之時限、重試與關閉(不啟動瀏覽器)', functi
             },
             waitForTimeout: async (t) => {
                 st.waits.push(t)
+                return fake.wait && fake.wait(t, st.waits.length)
             },
             evaluate: (fn, arg) => {
                 st.evals.push(arg)
@@ -49,7 +50,7 @@ describe('unit-fetchMops之時限、重試與關閉(不啟動瀏覽器)', functi
                     await fake.launch(nLaunch)
                 }
                 return {
-                    newPage: async () => page,
+                    newPage: async () => (fake.newPage ? fake.newPage(page) : page),
                     close: () => {
                         st.closed++
                         return fake.close ? fake.close() : Promise.resolve()
@@ -118,7 +119,8 @@ describe('unit-fetchMops之時限、重試與關閉(不啟動瀏覽器)', functi
         let r = []
         for (let timeout of [undefined, 0, -1, 1.5, 'abc', 2147483648, 50, '50', 1, 2147483647]) {
             let t = await run({ timeout, maxRetries: 0 }, { evaluate: ok })
-            r.push([t.evals[0].timeout, Math.max(...t.ms)])
+            //開啟分頁之時限固定60000, 不屬本案
+            r.push([t.evals[0].timeout, Math.max(...t.ms.filter((v) => v !== 60000))])
         }
         let d = [30000, 40000]
         assert.deepEqual(r, [d, d, d, d, d, d, [50, 30000], [50, 30000], [1, 30000], [2147483647, 2147483647]])
@@ -260,7 +262,7 @@ describe('unit-fetchMops之時限、重試與關閉(不啟動瀏覽器)', functi
         let t = await run({ maxRetries: 2, useShowLog: true, pageUrl: 'http://127.0.0.1:1/page' }, { goto: (n) => Promise.reject(es[n - 1]) })
         assert.equal(t.error, es[2])
         assert.deepEqual(t.gotos, Array(3).fill(['http://127.0.0.1:1/page', { waitUntil: 'networkidle', timeout: 60000 }]))
-        assert.deepEqual(t.ms.slice(0, 2), [5000, 10000])
+        assert.deepEqual(t.ms.filter((v) => isRetryWait(v)).slice(0, 2), [5000, 10000])
         assert.deepEqual(t.lines.filter((v) => v.includes('page.goto')), [
             '[page.goto][Retry 1/2] goto1 at http://*** — 等待 5s 後重試...',
             '[page.goto][Retry 2/2] goto2 at http://*** — 等待 10s 後重試...',
@@ -290,6 +292,86 @@ describe('unit-fetchMops之時限、重試與關閉(不啟動瀏覽器)', functi
     it('關閉瀏覽器遲未完成時以30秒為限, 照回已取得之結果', async function() {
         let t = await run({}, { evaluate: ok, close: () => new Promise(() => {}) }, (v) => v === 30000)
         assert.deepEqual([t.error, t.value.results.length, t.ms[t.ms.length - 1]], [null, nMarket, 30000])
+    })
+
+    it('開啟分頁遲未完成時以60秒為限而reject, 照常關閉瀏覽器; 其後才失敗者不產生未處理之拒絕', async function() {
+        for (let late of [null, new Error('late-x')]) {
+            let fail = null
+            let t = await run({ useShowLog: true }, {
+                newPage: () => new Promise((resolve, reject) => {
+                    fail = reject
+                }),
+                close: async () => {
+                    if (late) {
+                        fail(late)
+                    }
+                },
+            }, (v) => v === 60000)
+            assert.deepEqual([t.error?.code, t.error?.message, t.closed, t.gotos.length, t.unhandled], ['TIMEOUT', 'browser.newPage timeout[60000ms]', 1, 0, []])
+        }
+    })
+
+    it('開啟分頁失敗時以原錯誤reject並關閉瀏覽器', async function() {
+        let e = new Error('newPage-x')
+        let t = await run({}, { newPage: () => Promise.reject(e) })
+        assert.deepEqual([t.error === e, t.closed], [true, 1])
+    })
+
+    it('頁面等待(載入後2秒、查詢間1秒)遲未完成時, 各以該秒數加10秒為限而reject, 照常關閉瀏覽器', async function() {
+        for (let [nth, limit, nEval] of [[1, 12000, 0], [2, 11000, 1]]) {
+            let t = await run({}, { evaluate: ok, wait: (ms, n) => (n === nth ? new Promise(() => {}) : null) }, (v) => v === limit)
+            assert.deepEqual([t.error?.code, t.error?.message, t.closed, t.evals.length], ['TIMEOUT', `page.waitForTimeout timeout[${limit}ms]`, 1, nEval])
+        }
+    })
+
+    it('baseDelayMs與maxDelayMs用於啟動、導航與查詢三處之重試等待, 未給或無效者取5000與30000', async function() {
+        let go = async (o) => {
+            let nEval = 0
+            let t = await run({ maxRetries: 4, ...o }, {
+                launch: (n) => (n <= 2 ? Promise.reject(new Error('launch-x')) : null),
+                goto: (n) => (n <= 4 ? Promise.reject(new Error('goto-x')) : null),
+                evaluate: async () => {
+                    nEval++
+                    return nEval <= 4 ? { error: 'x', retryable: true } : ok()
+                },
+            }, (v) => v % 5000 === 0 || v < 100)
+            assert.equal(t.error, null)
+            return t.ms.filter((v) => (v % 5000 === 0 && v <= 30000) || v < 100).slice(0, 10)
+        }
+        assert.deepEqual(await go({ baseDelayMs: 7, maxDelayMs: 20 }), [7, 14, 7, 14, 20, 20, 7, 14, 20, 20])
+        assert.deepEqual(await go({ baseDelayMs: '7' }), [7, 14, 7, 14, 21, 28, 7, 14, 21, 28])
+        assert.deepEqual(await go({ maxDelayMs: 1 }), Array(10).fill(1))
+        for (let v of [undefined, 0, -1, 1.5, 'abc', 2147483648]) {
+            assert.deepEqual(await go({ baseDelayMs: v, maxDelayMs: v }), [5000, 10000, 5000, 10000, 15000, 20000, 5000, 10000, 15000, 20000], String(v))
+        }
+    })
+
+    it('頁內請求得可重試之HTTP錯誤時取消未讀之本文, 取消失敗或沒有本文者照回該錯誤; 成功者照讀', async function() {
+        let of = globalThis.fetch
+        restores.push(() => {
+            globalThis.fetch = of
+        })
+        let n = 0
+        let res = (status, body) => ({ status, ok: status < 300, body, text: async () => '{"code":200,"result":[]}' })
+        let r = []
+        for (let [status, cancel] of [[503, async () => {}], [403, async () => {}], [429, () => Promise.reject(new Error('cancel-x'))], [500, null], [200, async () => {}]]) {
+            n = 0
+            globalThis.fetch = async () => res(status, cancel && {
+                cancel: () => {
+                    n++
+                    return cancel()
+                },
+            })
+            let t = await run({ maxRetries: 0 })
+            r.push([status, t.value.results[0].error, n, t.unhandled.length])
+        }
+        assert.deepEqual(r, [
+            [503, 'HTTP 503', nMarket, 0],
+            [403, 'HTTP 403', nMarket, 0],
+            [429, 'HTTP 429', nMarket, 0],
+            [500, 'HTTP 500', 0, 0],
+            [200, undefined, 0, 0],
+        ])
     })
 
     it('各市場別查詢之間等待1秒, 最後一個之後不再等待', async function() {

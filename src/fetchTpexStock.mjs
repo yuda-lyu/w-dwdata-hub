@@ -77,7 +77,7 @@ async function fetchTpexStock(dateStr, stockCodes, opt = {}) {
     let baseUrl = rd('baseUrl', BASE_URL, isestr, 'a non-empty string', BASE_URL).replace(/\/+$/, '')
 
     //optFetch
-    let optFetch = getOptFetch(opt, DFLT)
+    let optFetch = getOptFetch(opt, DFLT, 'fetchTpexStock')
     let useShowLog = optFetch.useShowLog
 
     //url
@@ -121,7 +121,8 @@ async function fetchTpexStock(dateStr, stockCodes, opt = {}) {
     //resultData
     let resultData = rows
     if (targetCodes.length > 0) {
-        resultData = resultData.filter((row) => targetCodes.includes(row[0]))
+        let codes = new Set(targetCodes)
+        resultData = resultData.filter((row) => codes.has(row[0]))
         if (resultData.length === 0) {
             //整體有資料但過濾後為空 → 個股不在上櫃市場, 與整體無資料之錯誤訊息明確區分
             throw new Error('指定個股在該日之上櫃資料中查無資料（可能為上市股、代碼有誤、或當日無交易）')

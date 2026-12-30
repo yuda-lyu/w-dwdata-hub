@@ -24,15 +24,26 @@ let DFLT = {
 }
 
 
-//融資融券彙總表之文件化欄數, 下方固定index解析讀至row[15], 故欄數不足即視為API改版
-let MIN_FIELDS = 16
+//融資融券彙總表各欄之關鍵字, 依固定index解析, 故名稱與位置皆須相符
+//官方欄名: ["代號","名稱","買進","賣出","現金償還","前日餘額","今日餘額","次一營業日限額",
+//          "買進","賣出","現券償還","前日餘額","今日餘額","次一營業日限額","資券互抵","註記"]
+//前8欄為融資, idx 8-13為融券, idx 14=資券互抵, idx 15=註記
+let FIELD_KEYS = [
+    '代號', '名稱', '買進', '賣出', '現金償還', '前日餘額', '今日餘額', '限額',
+    '買進', '賣出', '現券償還', '前日餘額', '今日餘額', '限額', '資券互抵', '註記',
+]
+let MIN_FIELDS = FIELD_KEYS.length
+
+
+//findMismatch, 取第一個名稱不符之欄序, 全部相符者回-1
+let findMismatch = (fields) => FIELD_KEYS.findIndex((key, i) => !String(fields[i] || '').includes(key))
 
 
 /**
  * 抓取證交所(TWSE)上市融資融券
  *
  * 抓取指定日之上市個股融資融券餘額並轉為結構化資料, 可指定股票代號陣列過濾;
- * 選表先以標題「融資融券彙總」精確比對, 失敗則退而以欄位同時含「融資」與「融券」比對, 提升schema改版容忍度
+ * 選表先以標題「融資融券彙總」比對, 失敗則退而取欄位佈局相符之表; 選中之表其各欄名稱與位置不符預期者拋錯, 不解析
  *
  * @param {String} dateStr 輸入日期YYYYMMDD字串
  * @param {Array} [stockCodes] 輸入股票代號字串陣列，省略(undefined、null)或空陣列表示全市場；給了而非各元素皆為非空字串之陣列者reject訊息'invalid stockCodes: must be an array of non-empty strings'
@@ -76,7 +87,7 @@ async function fetchTwseMargin(dateStr, stockCodes, opt = {}) {
     let baseUrl = rd('baseUrl', BASE_URL, isestr, 'a non-empty string', BASE_URL).replace(/\/+$/, '')
 
     //optFetch
-    let optFetch = getOptFetch(opt, DFLT)
+    let optFetch = getOptFetch(opt, DFLT, 'fetchTwseMargin')
     let useShowLog = optFetch.useShowLog
 
     //url
@@ -96,19 +107,11 @@ async function fetchTwseMargin(dateStr, stockCodes, opt = {}) {
         throw new Error(`TWSE MI_MARGN API returned: ${get(data, 'stat')}`)
     }
 
-    //detailTable, 先以title精確比對, 失敗則退而以fields雙重比對
-    //fields: ["代號","名稱","買進","賣出","現金償還","前日餘額","今日餘額","次一營業日限額",
-    //         "買進","賣出","現券償還","前日餘額","今日餘額","次一營業日限額","資券互抵","註記"]
-    //前8欄為融資, idx 8-13為融券, idx 14=資券互抵, idx 15=註記
+    //detailTable, 先以title比對, 失敗(如標題改名)則退而取欄位佈局相符者
     let tables = Array.isArray(data.tables) ? data.tables : []
     let detailTable = tables.find((t) => get(t, 'data.length', 0) > 0 && String(get(t, 'title') || '').includes('融資融券彙總'))
     if (!detailTable) {
-        detailTable = tables.find((t) => {
-            return get(t, 'data.length', 0) > 0 &&
-                Array.isArray(t.fields) &&
-                t.fields.some((f) => String(f).includes('融資')) &&
-                t.fields.some((f) => String(f).includes('融券'))
-        })
+        detailTable = tables.find((t) => get(t, 'data.length', 0) > 0 && Array.isArray(t.fields) && findMismatch(t.fields) === -1)
     }
     if (!detailTable || !isearr(get(detailTable, 'data'))) {
         throw new Error('TWSE MI_MARGN: 找不到融資融券彙總資料表')
@@ -119,13 +122,20 @@ async function fetchTwseMargin(dateStr, stockCodes, opt = {}) {
         throw new Error(`TWSE 融資融券資料欄數不符預期（fields ${get(detailTable, 'fields.length', 'N/A')} 欄，應 >= ${MIN_FIELDS}），可能 API 格式變更`)
     }
 
+    //shape guard, 欄數相符而名稱或次序不同者, 固定index解析會靜默讀錯欄, 故逐欄核對, 不符即拒絕
+    let im = findMismatch(detailTable.fields)
+    if (im !== -1) {
+        throw new Error(`TWSE 融資融券資料欄位佈局與預期不符（index${im} 應含「${FIELD_KEYS[im]}」實為「${detailTable.fields[im] ?? ''}」）；可能 API 格式變更，停止解析以免產生錯誤資料`)
+    }
+
     //rows, 各列須為陣列, 否則下方以固定index解析即拋裸TypeError
     let rows = detailTable.data
     if (!rows.every((row) => Array.isArray(row))) {
         throw new Error('TWSE 融資融券資料含非陣列之列，可能 API 格式變更')
     }
     if (targetCodes.length > 0) {
-        rows = rows.filter((row) => targetCodes.includes(String(row[0] || '').trim()))
+        let codes = new Set(targetCodes)
+        rows = rows.filter((row) => codes.has(String(row[0] || '').trim()))
         if (rows.length === 0) {
             throw new Error('指定個股不在上市融資融券資料中（可能為上櫃股或代碼有誤）')
         }

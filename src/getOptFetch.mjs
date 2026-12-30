@@ -29,6 +29,7 @@ let DESC_COUNT = 'an integer from 0 to 4294967295'
  *
  * @param {Object} [opt={}] 輸入呼叫端設定物件，預設{}
  * @param {Object} [dflt={}] 輸入各抓取函數之預設值物件，預設{}
+ * @param {String} [fn='getOptFetch'] 輸入使用端所呼叫之函數名稱字串，供opt.debug為true時之警告指名，預設'getOptFetch'
  * @returns {Object} 回傳可直接傳入fetchWithRetry之設定物件，另含showLog供呼叫端判斷是否輸出過程訊息
  * @example
  *
@@ -38,11 +39,11 @@ let DESC_COUNT = 'an integer from 0 to 4294967295'
  * // => { timeout: 15000, maxRetries: 2, baseDelayMs: 5000, maxDelayMs: 30000, useShowLog: true, label: 'abc' }
  *
  */
-function getOptFetch(opt = {}, dflt = {}) {
+function getOptFetch(opt = {}, dflt = {}, fn = 'getOptFetch') {
 
-    //rdOpt讀呼叫端設定, rdDflt讀各函數之預設值
-    let rdOpt = getOptReader('w-dwdata-hub getOptFetch', opt)
-    let rdDflt = getOptReader('w-dwdata-hub getOptFetch', dflt)
+    //rdOpt讀呼叫端設定, rdDflt讀各函數之預設值; 警告以使用端所呼叫之函數為名, 每函數每鍵各警告一次
+    let rdOpt = getOptReader(`w-dwdata-hub ${fn}`, opt)
+    let rdDflt = getOptReader(`w-dwdata-hub ${fn}`, dflt)
 
     //pickInt, 依opt、dflt、全域預設之順序取整數鍵
     let pickInt = (key, spec, desc, fallback) => {

@@ -5,6 +5,7 @@ import getOptReader from 'wsemi/src/getOptReader.mjs'
 import fetchWithRetry from './fetchWithRetry.mjs'
 import getOptFetch from './getOptFetch.mjs'
 import toDatetimeUTC8 from './toDatetimeUTC8.mjs'
+import toOneLine from './toOneLine.mjs'
 
 
 //AI News Aggregator近24小時彙整檔網址
@@ -60,7 +61,7 @@ async function fetchAiNewsAggregator(opt = {}) {
     let url = getOptReader('w-dwdata-hub fetchAiNewsAggregator', opt)('url', DATA_URL, isestr, 'a non-empty string', DATA_URL)
 
     //data
-    let data = await fetchWithRetry(url, getOptFetch(opt, DFLT))
+    let data = await fetchWithRetry(url, getOptFetch(opt, DFLT, 'fetchAiNewsAggregator'))
 
     //rawItems
     let rawItems = get(data, 'items')
@@ -72,9 +73,9 @@ async function fetchAiNewsAggregator(opt = {}) {
         return {
             url: String(get(item, 'url', '') || '').trim(),
             time: toDatetimeUTC8(get(item, 'published_at', '')),
-            title: String(get(item, 'title', '') || '').trim(),
+            title: toOneLine(String(get(item, 'title', '') || '')),
             description: '',
-            from: String(get(item, 'source', '') || '').trim(),
+            from: toOneLine(String(get(item, 'source', '') || '')),
         }
     })
 }

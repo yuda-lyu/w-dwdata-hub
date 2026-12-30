@@ -13,6 +13,10 @@ import extractDivContent from './extractDivContent.mjs'
 import extractTitle from './extractTitle.mjs'
 import buildTagRe from './buildTagRe.mjs'
 import safeFilename from './safeFilename.mjs'
+import stripSiteName from './stripSiteName.mjs'
+import toOneLine from './toOneLine.mjs'
+import assertNotBoth from './assertNotBoth.mjs'
+import warnUnusedDelay from './warnUnusedDelay.mjs'
 
 
 //觀察者網網站根網址
@@ -150,6 +154,9 @@ function getCfg(opt = {}) {
     //maxPages, 上限為MAX_PAGES
     let maxPages = Math.min(rd.int('maxPages', MAX_PAGES, { use: 'count', min: 1 }, 'a positive integer'), MAX_PAGES)
 
+    //baseDelayMs, maxDelayMs, 本模組一律經curl抓取, 重試延遲由w-fetch-web內建, 給了只提示
+    warnUnusedDelay(rd)
+
     return { baseUrl, useShowLog, pageDelayMs, maxPages, optFetch }
 }
 
@@ -221,7 +228,7 @@ function extractAuthorFromContent(contentHtml) {
     if (!m) {
         return null
     }
-    return decodeEntities(m[1].replace(/<[^>]+>/g, '')).trim()
+    return toOneLine(decodeEntities(m[1].replace(/<[^>]+>/g, '')))
 }
 
 
@@ -233,7 +240,8 @@ function extractAuthorFromContent(contentHtml) {
  */
 function extractPubTime(html) {
     let m = html.match(/<span[^>]*>(20\d{2}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})<\/span>/)
-    return m ? m[1] : null
+    //日期與時間之間固定一個空白(原始碼內可為折行)
+    return m ? m[1].replace(/\s+/g, ' ') : null
 }
 
 
@@ -262,18 +270,17 @@ function readSlug(s) {
  */
 function parseAuthorIndex(html) {
 
-    let flat = html.replace(/\n/g, ' ')
     let items = []
     let seen = new Set()
 
     let reDt = buildTagRe('dt', '\\s*([A-Z])\\s*').source
-    let dlBlocks = [...flat.matchAll(new RegExp(`${reDt}\\s*<dd[^>]*>([\\s\\S]*?)<\\/dd>`, 'g'))]
+    let dlBlocks = [...html.matchAll(new RegExp(`${reDt}\\s*<dd[^>]*>([\\s\\S]*?)<\\/dd>`, 'g'))]
     for (let [, letter, body] of dlBlocks) {
         let linkRe = /<a[^>]+href="\/author\/([^"/?#]+)\/?"[^>]*>([^<]+)<\/a>/g
         let m
         while ((m = linkRe.exec(body)) !== null) {
             let slug = readSlug(m[1])
-            let name = decodeEntities(m[2]).trim()
+            let name = toOneLine(decodeEntities(m[2]))
             if (!name || seen.has(slug)) {
                 continue
             }
@@ -298,17 +305,16 @@ function parseAuthorIndex(html) {
  */
 function parseListPage(html, baseUrl) {
 
-    let flat = html.replace(/\n/g, ' ')
     let items = []
     let seen = new Set()
 
     let linkRe = /<a[^>]+href="\/([^"/?#]+)\/(\d{4}_\d{2}_\d{2}_\d+)\.shtml"(?:[^>]*title="([^"]+)")?[^>]*>([^<]*)<\/a>/g
     let m
-    while ((m = linkRe.exec(flat)) !== null) {
+    while ((m = linkRe.exec(html)) !== null) {
         let articleSlug = readSlug(m[1])
         let dateId = m[2]
-        let titleAttr = m[3] && decodeEntities(m[3]).trim()
-        let inner = m[4] && decodeEntities(m[4]).trim()
+        let titleAttr = m[3] && toOneLine(decodeEntities(m[3]))
+        let inner = m[4] && toOneLine(decodeEntities(m[4]))
         let title = titleAttr || inner || ''
         let key = `${articleSlug}/${dateId}`
         if (seen.has(key) || !title) {
@@ -443,8 +449,8 @@ async function fetchAllListPages(kind, slug, cfg) {
 
         for (let it of fresh) {
             seen.add(it.url)
+            all.push(it)
         }
-        all.push(...fresh)
 
     }
 
@@ -576,14 +582,14 @@ function lookupTopic(name) {
  * 查無此作者時仍回status為'success'且count為0; 作者索引抓取失敗、slug不存在(被302導向首頁)時回status為'error'
  *
  * @param {Object} [opt={}] 輸入設定物件，預設{}
- * @param {String} [opt.name] 輸入作者中文名字串，與slug擇一必填
- * @param {String} [opt.slug] 輸入作者slug字串，與name擇一必填，即作者頁網址/author/<slug>內之未編碼寫法(如'AnSheng'、'AiDeHua·LuSi'、'Omena K')，須為英數字、_、-或·組成且字間可有單一空格，不符者reject
+ * @param {String} [opt.name] 輸入作者中文名字串，與slug擇一必填，兩者同時給者reject
+ * @param {String} [opt.slug] 輸入作者slug字串，與name擇一必填，兩者同時給者reject，即作者頁網址/author/<slug>內之未編碼寫法(如'AnSheng'、'AiDeHua·LuSi'、'Omena K')，須為英數字、_、-或·組成且字間可有單一空格，不符者reject
  * @param {String} [opt.baseUrl='https://www.guancha.cn'] 輸入網站根網址字串，供測試或改指向鏡像時覆寫
  * @param {Integer} [opt.maxRetries=5] 輸入最大重試次數整數，預設5
  * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，預設1000
  * @param {Integer} [opt.maxPages=150] 輸入翻頁上限正整數，上限為150，預設150，站方每頁20筆
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
- * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,query,resolved,fetched_at,count,items}，第2頁以後有抓取失敗之頁時另帶failedPages(頁碼陣列)，抓取或解析失敗時resolve回傳{status:'error',site,mode,query,fetched_at,reason,error}，name與slug皆未給時reject回傳錯誤物件
+ * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,query,resolved,fetched_at,count,items}，第2頁以後有抓取失敗之頁時另帶failedPages(頁碼陣列)，抓取或解析失敗時resolve回傳{status:'error',site,mode,query,fetched_at,reason,error}，name與slug皆未給或同時給時reject回傳錯誤物件
  * @example
  *
  * import { fetchAuthorArticles } from './src/fetchGuancha.mjs'
@@ -614,6 +620,7 @@ async function fetchAuthorArticles(opt = {}) {
     if (!isestr(slug)) {
         slug = ''
     }
+    assertNotBoth('name', name, 'slug', slug)
     //slug併入網址路徑, 給了而格式不符即拋錯, 須於任何請求之前
     if (slug && !SLUG_RE.test(slug)) {
         throw new Error(MSG_SLUG)
@@ -804,14 +811,14 @@ async function fetchTitleArticles(keyword, opt = {}) {
  * 主題不在對照表時fail-fast回status為'error'且error為'topic-not-in-table'
  *
  * @param {Object} [opt={}] 輸入設定物件，預設{}
- * @param {String} [opt.name] 輸入主題中文名字串，與slug擇一必填
- * @param {String} [opt.slug] 輸入主題slug字串，與name擇一必填，須為未編碼之寫法(如'CaiJing'、'GongYe·KeJi')，由英數字、_、-或·組成且字間可有單一空格，不符者reject
+ * @param {String} [opt.name] 輸入主題中文名字串，與slug擇一必填，兩者同時給者reject
+ * @param {String} [opt.slug] 輸入主題slug字串，與name擇一必填，兩者同時給者reject，須為未編碼之寫法(如'CaiJing'、'GongYe·KeJi')，由英數字、_、-或·組成且字間可有單一空格，不符者reject
  * @param {String} [opt.baseUrl='https://www.guancha.cn'] 輸入網站根網址字串，供測試或改指向鏡像時覆寫
  * @param {Integer} [opt.maxRetries=5] 輸入最大重試次數整數，預設5
  * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，預設1000
  * @param {Integer} [opt.maxPages=150] 輸入翻頁上限正整數，上限為150，預設150，站方每頁20筆
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
- * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,query,resolved,fetched_at,count,items}，第2頁以後有抓取失敗之頁時另帶failedPages(頁碼陣列)，抓取或解析失敗時resolve回傳{status:'error',site,mode,query,fetched_at,reason,error}，name與slug皆未給時reject回傳錯誤物件
+ * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,query,resolved,fetched_at,count,items}，第2頁以後有抓取失敗之頁時另帶failedPages(頁碼陣列)，抓取或解析失敗時resolve回傳{status:'error',site,mode,query,fetched_at,reason,error}，name與slug皆未給或同時給時reject回傳錯誤物件
  * @example
  *
  * import { fetchTopicArticles } from './src/fetchGuancha.mjs'
@@ -842,6 +849,7 @@ async function fetchTopicArticles(opt = {}) {
     if (!isestr(slug)) {
         slug = ''
     }
+    assertNotBoth('name', name, 'slug', slug)
     //slug併入網址路徑, 給了而格式不符即拋錯, 須於任何請求之前
     if (slug && !SLUG_RE.test(slug)) {
         throw new Error(MSG_SLUG)
@@ -993,7 +1001,7 @@ async function fetchArticle(opt = {}) {
         }
     }
 
-    let title = titleRaw.replace(/[_\-\s|｜]*(?:观察者网|觀察者網)\s*$/u, '').trim()
+    let title = stripSiteName(titleRaw, ['观察者网', '觀察者網'])
     let author = extractAuthorFromContent(contentBlock) || ''
     let pubTime = extractPubTime(html) || ''
     //created, frontmatter之created為台北日期, 不依執行環境時區

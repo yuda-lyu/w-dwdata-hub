@@ -5,6 +5,7 @@ import getOptReader from 'wsemi/src/getOptReader.mjs'
 import fetchWithRetry from './fetchWithRetry.mjs'
 import getOptFetch from './getOptFetch.mjs'
 import toDatetimeUTC8 from './toDatetimeUTC8.mjs'
+import toOneLine from './toOneLine.mjs'
 
 
 //鉅亨網(Anue)台股新聞列表API
@@ -90,7 +91,7 @@ async function fetchCnyes(opt = {}) {
     let pageDelayMs = rd.int('pageDelayMs', DEFAULT_PAGE_DELAY_MS, { use: 'timer' }, 'an integer from 0 to 2147483647')
 
     //optFetch
-    let optFetch = getOptFetch(opt, DFLT)
+    let optFetch = getOptFetch(opt, DFLT, 'fetchCnyes')
     let useShowLog = optFetch.useShowLog
 
     //now, startAt
@@ -129,7 +130,9 @@ async function fetchCnyes(opt = {}) {
             break
         }
 
-        allItems = allItems.concat(items)
+        for (let item of items) {
+            allItems.push(item)
+        }
         if (useShowLog) {
             console.log(`Page ${page}: Fetched ${items.length} items. Total so far: ${allItems.length}`)
         }
@@ -158,7 +161,7 @@ async function fetchCnyes(opt = {}) {
 
         return {
             time,
-            title: get(item, 'title', ''),
+            title: toOneLine(String(get(item, 'title', '') || '')),
             link: `${NEWS_URL}/${get(item, 'newsId', '')}`,
         }
     })

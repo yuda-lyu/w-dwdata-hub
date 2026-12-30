@@ -3,6 +3,7 @@ import isestr from 'wsemi/src/isestr.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
 import fetchWithRetry from './fetchWithRetry.mjs'
 import getOptFetch from './getOptFetch.mjs'
+import toOneLine from './toOneLine.mjs'
 import maskUrl from './maskUrl.mjs'
 
 
@@ -73,7 +74,7 @@ async function fetchStatementdog(opt = {}) {
     let url = getOptReader('w-dwdata-hub fetchStatementdog', opt)('url', PAGE_URL, isestr, 'a non-empty string', PAGE_URL)
 
     //optFetch
-    let optFetch = getOptFetch(opt, DFLT)
+    let optFetch = getOptFetch(opt, DFLT, 'fetchStatementdog')
     let useShowLog = optFetch.useShowLog
 
     if (useShowLog) {
@@ -107,9 +108,9 @@ async function fetchStatementdog(opt = {}) {
         let linkElement = usePrimary ? $(element).find(linkSel) : $(element).find(linkSel).first()
         let timeElement = $(element).find(dateSel)
 
-        let title = titleElement.text().trim()
+        let title = toOneLine(titleElement.text())
         let link = linkElement.attr('href')
-        let time = timeElement.text().trim()
+        let time = toOneLine(timeElement.text())
 
         if (!title || !link) {
             return

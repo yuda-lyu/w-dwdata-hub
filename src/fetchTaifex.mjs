@@ -139,6 +139,19 @@ function parseNum(str) {
 }
 
 
+//各支CSV所需之欄位, 缺任一者(如官方變更欄位用語)即視為該支失敗, 避免以null充當成功之結果
+let FUTURES_FIELDS = ['開盤價', '最高價', '最低價', '收盤價', '成交量', '結算價', '交易時段']
+let INSTITUTIONAL_FIELDS = [
+    '多方未平倉口數', '多方未平倉契約金額(千元)', '空方未平倉口數', '空方未平倉契約金額(千元)', '多空未平倉口數淨額', '多空未平倉契約金額淨額(千元)',
+    '多方交易口數', '空方交易口數', '多空交易口數淨額',
+]
+let PC_RATIO_FIELDS = ['賣權成交量', '買權成交量', '買賣權成交量比率%', '賣權未平倉量', '買權未平倉量', '買賣權未平倉量比率%']
+
+
+//hasFields, 該列(以首列欄名為鍵之物件)是否有全部所需欄位
+let hasFields = (row, keys) => keys.every((key) => Object.hasOwn(row, key))
+
+
 /**
  * 抓取台指期行情
  *
@@ -168,6 +181,9 @@ async function fetchFuturesData(dateSlash, cfg) {
     let txRows = rows.filter((r) => r['契約'] === 'TX' && !r['到期月份(週別)'].includes('/'))
     if (txRows.length === 0) {
         throw new Error('台指期行情：找不到 TX 合約資料')
+    }
+    if (!hasFields(txRows[0], FUTURES_FIELDS)) {
+        throw new Error('台指期行情：缺少必要欄位（可能官方變更欄位用語）')
     }
 
     //依到期月份升冪排序以取近月
@@ -274,6 +290,9 @@ async function fetchInstitutionalData(dateSlash, cfg) {
     if (Object.keys(result).length === 0) {
         throw new Error('三大法人期貨未平倉：無法解析身份別（可能官方變更欄位用語）')
     }
+    if (!hasFields(rows[0], INSTITUTIONAL_FIELDS)) {
+        throw new Error('三大法人期貨未平倉：缺少必要欄位（可能官方變更欄位用語）')
+    }
 
     return result
 }
@@ -299,9 +318,9 @@ async function fetchPCRatio(dateSlash, cfg) {
         throw new Error('Put/Call Ratio：無資料（可能非交易日）')
     }
 
-    //check, 所需欄位一個也沒有者(如維護頁面或欄位改名)視為解析失敗, 避免各值皆為null之物件被當成成功
+    //check, 六個欄位缺任一者(如維護頁面或欄位改名)視為解析失敗, 避免含null之物件被當成成功
     let row = rows[0]
-    if (!Object.keys(row).some((k) => k.includes('賣權') || k.includes('買權'))) {
+    if (!hasFields(row, PC_RATIO_FIELDS)) {
         throw new Error('Put/Call Ratio：找不到賣權與買權欄位（可能官方變更欄位用語）')
     }
 
@@ -367,7 +386,7 @@ async function fetchTaifex(dateStr, opt = {}) {
     let baseUrl = rd('baseUrl', BASE_URL, isestr, 'a non-empty string', BASE_URL).replace(/\/+$/, '')
 
     //cfg
-    let optFetch = getOptFetch(opt, DFLT)
+    let optFetch = getOptFetch(opt, DFLT, 'fetchTaifex')
     let useShowLog = optFetch.useShowLog
     let cfg = { baseUrl, useShowLog, optFetch }
 

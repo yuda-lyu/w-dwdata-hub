@@ -14,6 +14,9 @@ import extractDivContent from './extractDivContent.mjs'
 import extractTitle from './extractTitle.mjs'
 import buildTagRe from './buildTagRe.mjs'
 import safeFilename from './safeFilename.mjs'
+import stripSiteName from './stripSiteName.mjs'
+import toOneLine from './toOneLine.mjs'
+import assertNotBoth from './assertNotBoth.mjs'
 
 
 //愛思想網站根網址
@@ -64,7 +67,7 @@ function getCfg(opt = {}) {
     let baseUrl = rd('baseUrl', BASE_URL, isestr, 'a non-empty string', BASE_URL).replace(/\/+$/, '')
 
     //optFetch
-    let optFetch = getOptFetch(opt, DFLT)
+    let optFetch = getOptFetch(opt, DFLT, 'fetchAisixiang')
 
     //pageDelayMs, 0代表不延遲
     let pageDelayMs = rd.int('pageDelayMs', PAGE_DELAY_MS, { use: 'timer' }, 'an integer from 0 to 2147483647')
@@ -125,7 +128,7 @@ function findAuthorCategories(html) {
 
     let positions = []
     for (let m of html.matchAll(buildTagRe('h3', '([^<]*)', 'g'))) {
-        let cat = decodeEntities(m[1]).trim()
+        let cat = toOneLine(decodeEntities(m[1]))
         if (cat) {
             positions.push({ cat, pos: m.index })
         }
@@ -166,7 +169,7 @@ function parseAuthorColumnPage(html, baseUrl) {
         let linkRe = /<a\s+href="\/data\/(\d+)\.html"[^>]*>([\s\S]*?)<\/a>/g
         let m
         while ((m = linkRe.exec(block)) !== null) {
-            let title = decodeEntities(m[2].replace(/<[^>]+>/g, '')).trim()
+            let title = toOneLine(decodeEntities(m[2].replace(/<[^>]+>/g, '')))
             if (!title) {
                 continue
             }
@@ -209,12 +212,12 @@ function parseSearchResults(html, baseUrl) {
         }
         seen.add(m[1])
         //先解實體再切出作者與標題, 兩者皆只解一趟
-        let raw = decodeEntities(m[2])
+        let raw = toOneLine(decodeEntities(m[2]))
         let idx = raw.indexOf('：')
         items.push({
             aid: m[1],
             url: `${baseUrl}/data/${m[1]}.html`,
-            title: idx > 0 ? raw.slice(idx + 1).trim() : raw.trim(),
+            title: idx > 0 ? raw.slice(idx + 1).trim() : raw,
             author: idx > 0 ? raw.slice(0, idx).trim() : '',
         })
     }
@@ -246,7 +249,7 @@ function parseZhuantiArticles(html, baseUrl) {
             continue
         }
         seen.add(mm[1])
-        let raw = decodeEntities(mm[2]).trim()
+        let raw = toOneLine(decodeEntities(mm[2]))
         let idx = raw.indexOf('：')
         items.push({
             aid: mm[1],
@@ -325,8 +328,8 @@ async function fetchAllSearchPages(buildUrl, parser, isPage, cfg) {
 
         for (let it of fresh) {
             seen.add(it.aid)
+            all.push(it)
         }
-        all.push(...fresh)
 
         if (page >= totalPages) {
             break
@@ -358,7 +361,7 @@ async function loadAuthors(cfg) {
         if (uniq.has(key)) {
             continue
         }
-        let name = decodeEntities(rawName).split(/[，、]/)[0].trim()
+        let name = toOneLine(decodeEntities(rawName).split(/[，、]/)[0])
         if (!name || name.length > 30) {
             continue
         }
@@ -469,7 +472,7 @@ async function loadTopics(cfg) {
                 continue
             }
             seen.add(m[1])
-            let name = decodeEntities(m[2]).trim().replace(/^\[|\]$/g, '').trim()
+            let name = toOneLine(decodeEntities(m[2])).replace(/^\[|\]$/g, '').trim()
             if (!name || name.length > 50) {
                 continue
             }
@@ -558,15 +561,15 @@ function lookupTopic(topics, name) {
  * 查無此作者或該欄頁0篇時仍回status為'success'且count為0, 並以message說明; 抓取失敗或頁面缺少必要結構(含不存在之slug)時回status為'error'
  *
  * @param {Object} [opt={}] 輸入設定物件，預設{}
- * @param {String} [opt.name] 輸入作者中文名字串，與slug擇一必填
- * @param {String} [opt.slug] 輸入作者slug字串，與name擇一必填，須為文字、數字、_、-或.組成且不含..，不符者reject
+ * @param {String} [opt.name] 輸入作者中文名字串，與slug擇一必填，兩者同時給者reject
+ * @param {String} [opt.slug] 輸入作者slug字串，與name擇一必填，兩者同時給者reject，須為文字、數字、_、-或.組成且不含..，不符者reject
  * @param {String} [opt.baseUrl='https://www.aisixiang.com'] 輸入網站根網址字串，供測試或改指向鏡像時覆寫
  * @param {Integer} [opt.timeout=30000] 輸入單次請求逾時毫秒整數，預設30000
  * @param {Integer} [opt.maxRetries=5] 輸入最大重試次數整數，預設5
  * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，預設1000
  * @param {Integer} [opt.maxPages=50] 輸入翻頁上限正整數，上限為50，預設50
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
- * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,query,resolved,fetched_at,count,items}，抓取或解析失敗時resolve回傳{status:'error',site,mode,query,fetched_at,error}，name與slug皆未給時reject回傳錯誤物件
+ * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,query,resolved,fetched_at,count,items}，抓取或解析失敗時resolve回傳{status:'error',site,mode,query,fetched_at,error}，name與slug皆未給或同時給時reject回傳錯誤物件
  * @example
  *
  * import { fetchAuthorArticles } from './src/fetchAisixiang.mjs'
@@ -597,6 +600,7 @@ async function fetchAuthorArticles(opt = {}) {
     if (!isestr(slug)) {
         slug = ''
     }
+    assertNotBoth('name', name, 'slug', slug)
     //slug併入網址路徑, 給了而格式不符即拋錯, 須於任何請求之前
     if (slug && !/^(?!.*\.\.)(?!\.$)[\p{L}\p{N}_.-]+$/u.test(slug)) {
         throw new Error('invalid opt.slug: must be a slug of letters, digits, _, - or . without ..')
@@ -838,15 +842,15 @@ async function fetchTitleArticles(keyword, opt = {}) {
  * 抓取失敗或頁面缺少必要結構(含不存在之id)時回status為'error'
  *
  * @param {Object} [opt={}] 輸入設定物件，預設{}
- * @param {String} [opt.keyword] 輸入主題名稱字串，與id擇一必填
- * @param {String} [opt.id] 輸入主題id字串，與keyword擇一必填，須為數字字串，不符者reject
+ * @param {String} [opt.keyword] 輸入主題名稱字串，與id擇一必填，兩者同時給者reject
+ * @param {String} [opt.id] 輸入主題id字串，與keyword擇一必填，兩者同時給者reject，須為數字字串，不符者reject
  * @param {String} [opt.baseUrl='https://www.aisixiang.com'] 輸入網站根網址字串，供測試或改指向鏡像時覆寫
  * @param {Integer} [opt.timeout=30000] 輸入單次請求逾時毫秒整數，預設30000
  * @param {Integer} [opt.maxRetries=5] 輸入最大重試次數整數，預設5
  * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，預設1000
  * @param {Integer} [opt.maxPages=50] 輸入翻頁上限正整數，上限為50，預設50
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
- * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,query,resolved,fetched_at,count,items}，抓取或解析失敗時resolve回傳{status:'error',site,mode,query,fetched_at,error}，keyword與id皆未給時reject回傳錯誤物件
+ * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,query,resolved,fetched_at,count,items}，抓取或解析失敗時resolve回傳{status:'error',site,mode,query,fetched_at,error}，keyword與id皆未給或同時給時reject回傳錯誤物件
  * @example
  *
  * import { fetchTopicArticles } from './src/fetchAisixiang.mjs'
@@ -877,6 +881,7 @@ async function fetchTopicArticles(opt = {}) {
     if (!isestr(id)) {
         id = ''
     }
+    assertNotBoth('keyword', keyword, 'id', id)
     //id併入網址路徑, 給了而非數字字串即拋錯, 須於任何請求之前
     if (id && !/^\d+$/.test(id)) {
         throw new Error('invalid opt.id: must be a string of digits')
@@ -962,15 +967,15 @@ async function fetchTopicArticles(opt = {}) {
  * 標題會去除站名後綴, 例如「葛兆光：禅宗与中国文化_爱思想」轉為「葛兆光：禅宗与中国文化」
  *
  * @param {Object} [opt={}] 輸入設定物件，預設{}
- * @param {String} [opt.aid] 輸入文章aid字串，與url擇一必填，須為數字字串，不符者reject
- * @param {String} [opt.url] 輸入文章網址字串，與aid擇一必填
+ * @param {String} [opt.aid] 輸入文章aid字串，與url擇一必填，兩者同時給者reject，須為數字字串，不符者reject
+ * @param {String} [opt.url] 輸入文章網址字串，與aid擇一必填，兩者同時給者reject
  * @param {String} [opt.baseUrl='https://www.aisixiang.com'] 輸入網站根網址字串，供測試或改指向鏡像時覆寫
  * @param {Integer} [opt.timeout=30000] 輸入單次請求逾時毫秒整數，預設30000
  * @param {Integer} [opt.maxRetries=5] 輸入最大重試次數整數，預設5
  * @param {Integer} [opt.pageDelayMs=1000] 輸入翻頁之頁間延遲毫秒整數，須為0至2147483647(0代表不延遲)，預設1000
  * @param {Integer} [opt.maxPages=50] 輸入翻頁上限正整數，上限為50，預設50
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示過程訊息布林值，預設true
- * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,url,title,chars,markdown}，抓取或解析失敗時resolve回傳{status:'error',site,mode,url,fetched_at,error}，aid與url皆未給時reject回傳錯誤物件
+ * @returns {Promise} 回傳Promise，resolve回傳結果物件{status,site,mode,url,title,chars,markdown}，抓取或解析失敗時resolve回傳{status:'error',site,mode,url,fetched_at,error}，aid與url皆未給或同時給時reject回傳錯誤物件
  * @example
  *
  * import { fetchArticle } from './src/fetchAisixiang.mjs'
@@ -997,13 +1002,14 @@ async function fetchArticle(opt = {}) {
     if (!isestr(aid)) {
         aid = ''
     }
-    //aid併入網址路徑, 給了而非數字字串即拋錯, 須於任何請求之前
-    if (aid && !/^\d+$/.test(aid)) {
-        throw new Error('invalid opt.aid: must be a string of digits')
-    }
     let url = get(opt, 'url')
     if (!isestr(url)) {
         url = ''
+    }
+    assertNotBoth('aid', aid, 'url', url)
+    //aid併入網址路徑, 給了而非數字字串即拋錯, 須於任何請求之前
+    if (aid && !/^\d+$/.test(aid)) {
+        throw new Error('invalid opt.aid: must be a string of digits')
     }
     let targetUrl = aid ? `${cfg.baseUrl}/data/${aid}.html` : url
     if (!targetUrl) {
@@ -1029,7 +1035,7 @@ async function fetchArticle(opt = {}) {
     let body = htmlToMarkdown(contentHtml)
 
     //去掉站名後綴
-    let title = titleRaw.replace(/[_\-\s]*(?:_)?(?:爱思想|愛思想)\s*$/u, '').trim()
+    let title = stripSiteName(titleRaw, ['爱思想', '愛思想'])
     //today, frontmatter之created為台北日期, 不依執行環境時區
     let today = genClockTZ('Asia/Taipei').date8()
 

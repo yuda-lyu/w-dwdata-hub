@@ -31,7 +31,7 @@ A download data hub.
 | WDwdataHub.fetchCnyes | [opt], [opt.url], [opt.targetTotal], [opt.pageLimit], [opt.daysBack], [opt.pageDelayMs], [opt.timeout], [opt.maxRetries], [opt.baseDelayMs], [opt.maxDelayMs], [opt.useShowLog] | 抓取鉅亨網台股新聞 |
 | WDwdataHub.fetchMoneydj | [opt], [opt.baseUrl], [opt.totalPages], [opt.timeout], [opt.maxRetries], [opt.baseDelayMs], [opt.maxDelayMs], [opt.pageDelayMs], [opt.onPageDone], [opt.onPageFail], [opt.useShowLog] | 抓取MoneyDJ台股新聞 |
 | WDwdataHub.fetchStatementdog | [opt], [opt.url], [opt.timeout], [opt.maxRetries], [opt.baseDelayMs], [opt.maxDelayMs], [opt.useShowLog] | 抓取財報狗最新新聞 |
-| WDwdataHub.fetchMops | [opt], [opt.pageUrl], [opt.apiUrl], [opt.maxRetries], [opt.timeout], [opt.useShowLog] | 抓取公開資訊觀測站(MOPS)今日重大訊息 |
+| WDwdataHub.fetchMops | [opt], [opt.pageUrl], [opt.apiUrl], [opt.maxRetries], [opt.timeout], [opt.baseDelayMs], [opt.maxDelayMs], [opt.useShowLog] | 抓取公開資訊觀測站(MOPS)今日重大訊息 |
 | WDwdataHub.fetchTwseStock | dateStr, [stockCode], [opt], [opt.baseUrl], [opt.timeout], [opt.maxRetries], [opt.baseDelayMs], [opt.maxDelayMs], [opt.useShowLog] | 抓取證交所(TWSE)上市股價 |
 | WDwdataHub.fetchTpexStock | dateStr, [stockCodes], [opt], [opt.baseUrl], [opt.timeout], [opt.maxRetries], [opt.baseDelayMs], [opt.maxDelayMs], [opt.useShowLog] | 抓取櫃買中心(TPEX)上櫃股價 |
 | WDwdataHub.fetchTwseMargin | dateStr, [stockCodes], [opt], [opt.baseUrl], [opt.timeout], [opt.maxRetries], [opt.baseDelayMs], [opt.maxDelayMs], [opt.useShowLog] | 抓取證交所(TWSE)上市融資融券 |
@@ -91,14 +91,14 @@ Chinese commentary sites, each is an object holding several functions:
 | --- | --- |
 | `fetchAisixiang.fetchAuthorsList(opt)` | fetch the columnist list of aisixiang.com |
 | `fetchAisixiang.fetchTopicsList(opt)` | fetch the curated topic list of aisixiang.com |
-| `fetchAisixiang.fetchAuthorArticles(opt)` | list articles by author `name` or `slug` |
+| `fetchAisixiang.fetchAuthorArticles(opt)` | list articles by author `name` or `slug` (exactly one) |
 | `fetchAisixiang.fetchKeywordArticles(keyword, opt)` | list articles by keyword tag |
 | `fetchAisixiang.fetchTitleArticles(keyword, opt)` | list articles by title search |
-| `fetchAisixiang.fetchTopicArticles(opt)` | list articles by topic `keyword` or `id` |
-| `fetchAisixiang.fetchArticle(opt)` | fetch one article by `aid` or `url`, into markdown |
+| `fetchAisixiang.fetchTopicArticles(opt)` | list articles by topic `keyword` or `id` (exactly one) |
+| `fetchAisixiang.fetchArticle(opt)` | fetch one article by `aid` or `url` (exactly one), into markdown |
 | `fetchGuancha.fetchAuthorsList(opt)` | fetch the A-Z author index of guancha.cn |
-| `fetchGuancha.fetchAuthorArticles(opt)` | list articles by author `name` or `slug` |
-| `fetchGuancha.fetchTopicArticles(opt)` | list articles by topic `name` or `slug` |
+| `fetchGuancha.fetchAuthorArticles(opt)` | list articles by author `name` or `slug` (exactly one) |
+| `fetchGuancha.fetchTopicArticles(opt)` | list articles by topic `name` or `slug` (exactly one) |
 | `fetchGuancha.fetchArticle(opt)` | fetch one article by `url`, into markdown |
 
 #### Example:
@@ -187,12 +187,15 @@ await test()
 | --- | --- | --- | --- |
 | `timeout` | Integer | 依函數而異 | 單次請求逾時毫秒 |
 | `maxRetries` | Integer | 依函數而異 | 最大重試次數，含初始共執行`maxRetries+1`次 |
-| `baseDelayMs` | Integer | 依函數而異 | 重試之線性退避基礎毫秒 |
-| `maxDelayMs` | Integer | 依函數而異 | 重試之線性退避上限毫秒 |
+| `baseDelayMs` | Integer | 依函數而異 | 重試之線性退避基礎毫秒；以curl抓取者不生效（見下） |
+| `maxDelayMs` | Integer | 依函數而異 | 重試之線性退避上限毫秒；以curl抓取者不生效（見下） |
 | `useShowLog` | Boolean | `true` | 是否顯示過程與重試訊息，為`false`時底層之curl抓取亦不印 |
+| `debug` | Boolean | `false` | `true`時，值無效而改用預設之鍵與不生效之鍵，另以`opt.funLog`（未給則`console.warn`）提示；訊息指名所呼叫之函數，每行程每函數每鍵一次，不含傳入之值 |
 | `baseUrl`／`url`／`apiBase` | String | 官方網址 | 來源網址，供測試或改指向鏡像時覆寫 |
 
 重試條件為HTTP 5xx與429及網路層錯誤（含逾時）；HTTP 4xx（429除外）預設不重試，僅部份函數另納入403或404（例如鉅亨網、財報狗、MoneyDJ納入403，RSS納入404）。
+
+`fetchGuancha`與`fetchRSS`之curl模式經`w-fetch-web`以curl抓取，其重試等待固定為3至15秒線性，無可調整之選項，故`baseDelayMs`、`maxDelayMs`於兩者不生效；`opt.debug`為`true`時提示`unused opt.<鍵>: …`。
 
 過程與重試訊息內之網址只印通訊協定（如`https://***`），指定個股者只印檔數，不印代號。
 
@@ -206,12 +209,18 @@ await test()
 
 curl模式之重試退避由`w-fetch-web`內建（3至15秒線性），`baseDelayMs`／`maxDelayMs`／404重試於curl模式不生效；極短之feed（小於100字元）會被curl模式判為`empty-response`；公開網址轉址至內網或保留位址者不取回，以`reason`為`internal-address`之錯誤reject（給定之網址本身在內網者不設限）。
 
+編碼（`method`為`'fetch'`，及`'auto'`退回fetch時）依序取自：BOM、HTTP標頭`Content-Type`之`charset`、XML宣告之`encoding`；皆未標示者為UTF-8。標頭與宣告不一致時以標頭為準；標籤無法辨認者以UTF-8處理，`opt.debug`為`true`時提示。可用之標籤同`TextDecoder`（如`gbk`、`gb18030`、`big5`、`shift_jis`、`euc-kr`、`utf-16le`）。
+
+限制：curl取回之內容（`method`為`'curl'`，及`'auto'`而curl成功時）一律以UTF-8解碼，非UTF-8之訂閱源會得亂碼，請用`'fetch'`。
+
 #### Options for fetchMops:
 | key | type | default | description |
 | --- | --- | --- | --- |
-| `timeout` | Integer | `30000` | 單次市場別查詢之時限毫秒，涵蓋送出請求至讀完回應；到期即中止該請求，視為暫時性失敗而依`maxRetries`重試，用盡後該市場別之`error`為`'timeout'`、`hasError`為`true`，其餘市場別照抓。不影響瀏覽器啟動與頁面導航之時限 |
+| `timeout` | Integer | `30000` | 單次市場別查詢之時限毫秒，涵蓋送出請求至讀完回應；到期即中止該請求，視為暫時性失敗而依`maxRetries`重試，用盡後該市場別之`error`為`'timeout'`、`hasError`為`true`，其餘市場別照抓。不影響瀏覽器啟動、開啟分頁與頁面導航之時限 |
+| `baseDelayMs` | Integer | `5000` | 重試之線性退避基礎毫秒，用於瀏覽器啟動、頁面導航與查詢三處 |
+| `maxDelayMs` | Integer | `30000` | 重試之線性退避上限毫秒，用於同上三處 |
 
-頁面本身無回應而無法自行中止時，另以`timeout`加10秒為限，處置相同。關閉瀏覽器失敗或逾30秒者，不影響已取得之結果或原錯誤，僅於`useShowLog`為`true`時以`console.warn`印出。
+頁面本身無回應而無法自行中止時，另以`timeout`加10秒為限，處置相同。開啟分頁以60秒為限，頁面載入後（2秒）與各次查詢間（1秒）之等待以該秒數加10秒為限，逾時者關閉瀏覽器並以`code`為`'TIMEOUT'`之錯誤`reject`，不重試。關閉瀏覽器失敗或逾30秒者，不影響已取得之結果或原錯誤，僅於`useShowLog`為`true`時以`console.warn`印出。
 
 #### Options for fetchMoneydj:
 | key | type | default | description |
@@ -221,6 +230,21 @@ curl模式之重試退避由`w-fetch-web`內建（3至15秒線性），`baseDela
 | `onPageFail` | Function | — | 單頁抓取失敗（重試用盡）而被跳過時呼叫`onPageFail(page, err)`，該頁不另呼叫`onPageDone`；未給時只跳過該頁 |
 
 兩回呼之處置相同：回傳Promise（或thenable）者等待其完成才續抓；同步拋錯或回傳之Promise被拒者，整個呼叫以該錯誤`reject`，不再續抓。要在缺頁時中止整個抓取，於`onPageFail`內拋出`err`即可。
+
+#### Identifiers:
+下列各組選項為二擇一必填；兩者皆給有效字串時，於送出請求前`reject`：
+
+| 函數 | 二擇一 | 同時給之訊息 |
+| --- | --- | --- |
+| `fetchAisixiang.fetchAuthorArticles`、`fetchGuancha.fetchAuthorArticles`、`fetchGuancha.fetchTopicArticles` | `name`、`slug` | `invalid opt.name: must not be given together with opt.slug` |
+| `fetchAisixiang.fetchTopicArticles` | `keyword`、`id` | `invalid opt.keyword: must not be given together with opt.id` |
+| `fetchAisixiang.fetchArticle` | `aid`、`url` | `invalid opt.aid: must not be given together with opt.url` |
+
+#### Text fields:
+- 標題、作者、分類、來源與日期等欄位為單行：來源頁面內之折行（含前後縮排）收為一個空白，日期與時間之間固定一個空白。
+- `fetchAisixiang.fetchArticle`與`fetchGuancha.fetchArticle`之`title`：結尾之站名須與標題間有分隔符（`_`、`-`、`|`、`｜`或空白）才去除；標題恰為站名者維持原文（`fetchGuancha`視為文章不存在，回`article-not-found`）。
+- `markdown`：段落與標題之後空一行，`div`、`li`、`tr`、`blockquote`之結尾與`br`換行，連續空行收為一行；清單項目以`- `起首（有序者亦同，巢狀者不縮排）；表格每列一行，儲存格以空白分隔。連結與圖片網址之屬性值可為雙引號、單引號或不加引號；屬性值內可有`>`（如圖片之替代文字）。`fetchRSS`之`content`換行規則相同，但不產生任何標記、段落之間不空行。
+- `fetchAisixiang.safeFilename`、`fetchGuancha.safeFilename`：回傳值同時不超過200個碼位、200個UTF-16碼元與240個UTF-8位元組（中文約80字），各平台相同；截斷時保留副檔名，不切開表情符號與組合字元，截斷後再去尾端之點與空格。
 
 #### Failed pages of fetchGuancha:
 `fetchGuancha.fetchAuthorArticles`與`fetchGuancha.fetchTopicArticles`翻頁時：
@@ -249,7 +273,7 @@ curl模式之重試退避由`w-fetch-web`內建（3至15秒線性），`baseDela
 - `fetchAisixiang`與`fetchGuancha`於頁面缺少必要結構（網站改版、站方回空白頁）時`reason`為`'structure-mismatch'`；愛思想對不存在之作者`slug`與主題`id`回空白頁，故亦屬此類。`fetchAisixiang`於HTTP錯誤時另帶`statusCode`。
 - 結果之`message`為固定詞彙，不含呼叫端所給之名稱、主題或遠端標題；所查之名稱見`query`。
 - 「查詢成功但結果為0筆」與「抓取失敗」明確區分：前者回`{status:'success',count:0,message}`，後者回`{status:'error'}`或`reject`。
-- API結構與預期不符時一律fail-loud拋錯（如櫃買中心融資融券之欄位佈局檢核、櫃買中心三大法人之24欄結構檢核），不以固定index靜默解析出錯置資料。回應為`null`、非物件或缺少必要欄位者亦以固定訊息`reject`；`fetchTaifex`則記於該項之`errors`。例外：`fetchHackerNews`、`fetchAiNewsAggregator`與`fetchMoneydj`之單頁，解析得0筆時不分辨是沒有資料或結構改變（`fetchMoneydj`全部頁面皆0筆時`reject`）。
+- API結構與預期不符時一律fail-loud拋錯（如櫃買中心融資融券之欄位佈局檢核、櫃買中心三大法人之24欄結構檢核），不以固定index靜默解析出錯置資料。回應為`null`、非物件或缺少必要欄位者亦以固定訊息`reject`（`fetchTwseStock`單一股票須有`data`陣列、全市場須有`tables`陣列；`fetchTwseMargin`逐欄核對名稱與位置）；`fetchTaifex`則記於該項之`errors`，三項資料各缺任一所需欄位即為失敗，不以`null`充當成功之值。例外：`fetchHackerNews`、`fetchAiNewsAggregator`與`fetchMoneydj`之單頁，解析得0筆時不分辨是沒有資料或結構改變（`fetchMoneydj`全部頁面皆0筆時`reject`）。
 
 #### Tests:
 ```alias
@@ -301,6 +325,29 @@ server.close()
 ```
 
 ## Breaking changes
+
+晚於1.0.101之行為改變:
+
+#### 輸入拒絕
+- `fetchAisixiang`、`fetchGuancha`二擇一之識別選項(`name`與`slug`、`keyword`與`id`、`aid`與`url`)同時給時,改為`reject`(`invalid opt.<名稱>: must not be given together with opt.<名稱>`),不發出請求;原以`slug`、`id`、`aid`為準而忽略另一者。使用端只給其中一個。
+
+#### 回應檢查
+- `fetchTwseStock`:`stat`為`OK`而缺`data`陣列(單一股票)或`tables`陣列(全市場)時,改為`reject`;原把該回應當成成功交回。
+- `fetchTaifex`:行情、三大法人與Put/Call Ratio缺任一所需欄位時,記為該項失敗(列於`errors`,該項為`null`);原以`null`充當該欄之值而回傳成功。讀取個別欄位前先判斷該項是否為`null`。
+- `fetchTwseMargin`:逐欄核對名稱與位置,不符即`reject`;標題不符時之備援改取欄位佈局相符之表,原只要求欄名含「融資」與「融券」,可能讀到欄序不同之表。
+
+#### 選項與時限
+- `fetchMops`:採用`opt.baseDelayMs`、`opt.maxDelayMs`(預設`5000`、`30000`,與原固定值相同);原給了不生效。開啟分頁以60秒為限、頁面等待以該秒數加10秒為限,逾時即關閉瀏覽器並`reject`;原無時限。
+- `opt.debug`之提示:共用選項(`timeout`、`maxRetries`、`baseDelayMs`、`maxDelayMs`、`useShowLog`)之前綴改為所呼叫之函數(如`[w-dwdata-hub fetchCnyes]`),原一律為`[w-dwdata-hub getOptFetch]`且全部函數合計每鍵一次。以字面篩選提示者須改。
+
+#### 文字與編碼
+- `fetchRSS`(`method`為`'fetch'`):依BOM、標頭與XML宣告解碼,非UTF-8之訂閱源(GBK、Big5、Shift_JIS、UTF-16等)得正確文字;原一律以UTF-8解碼而得亂碼。使用端原自行還原編碼者須移除。
+- 標題、作者、來源與日期欄位為單行,折行收為一個空白(`fetchGuancha.fetchArticle`之`published`、`fetchMoneydj`之`time`等);原可能含換行。`fetchCnyes`之`title`一律為字串,站方未給者為`''`(原可能為`null`)。以原字串作為比對或去重之鍵者,須以新值重建。
+- `fetchAisixiang.fetchArticle`、`fetchGuancha.fetchArticle`之`title`:站名前沒有分隔符者不再去除(如`关于爱思想`原得`关于`);標題恰為站名者維持原文(原得空字串)。
+- `fetchAisixiang.fetchArticle`、`fetchGuancha.fetchArticle`之`markdown`:`div`、`li`、`tr`、`blockquote`之結尾換行(原相連成一段),清單項目以`- `起首,儲存格以空白分隔;相鄰之標題或整段粗體各自成段(原併為一段,`<h2>甲</h2><h2>乙</h2>`得`**甲乙**`);單引號與不加引號之連結網址不再遺失。以全文比對是否更新者,首次會視為有變。
+- `fetchRSS`之`content`:`tr`、`blockquote`之結尾換行,同列儲存格以空白分隔;註解連同其內之標籤與文字一併移除(原留下註解內之文字)。
+- `markdown`與`fetchRSS`之`content`:標籤之屬性值內有`>`者(如`<img alt="a>b" src="a.png">`),屬性之後半不再成為內文。
+- `fetchAisixiang`、`fetchGuancha`之`safeFilename`:上限改為同時不超過200個碼位、200個UTF-16碼元與240個UTF-8位元組,原只限200個碼位(中文200字為600位元組,在Linux無法建檔)。超過約80個中文字之標題,檔名會變短;以檔名判斷是否已下載者,先以新規則更名或改用文章編號。
 
 晚於1.0.100之行為改變:
 - `fetchGuancha`改用觀察者網現行之網址:作者頁為`/author/<slug>`,`fetchAuthorArticles`結果之`resolved.url`隨之為`<baseUrl>/author/<slug>`(原為`<baseUrl>/<slug>`)。以`opt.baseUrl`指向自備之鏡像或測試伺服器者,須提供`/`內之`/author/<slug>`連結與`/author/<slug>/<頁碼>`。

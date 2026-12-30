@@ -7,6 +7,7 @@ import getOptReader from 'wsemi/src/getOptReader.mjs'
 import fetchWithRetry from './fetchWithRetry.mjs'
 import getOptFetch from './getOptFetch.mjs'
 import toDatetimeUTC8 from './toDatetimeUTC8.mjs'
+import toOneLine from './toOneLine.mjs'
 
 
 //Hacker News官方Firebase API
@@ -70,7 +71,7 @@ async function fetchHackerNews(limit = DEFAULT_LIMIT, opt = {}) {
     let apiBase = getOptReader('w-dwdata-hub fetchHackerNews', opt)('apiBase', API_BASE, isestr, 'a non-empty string', API_BASE).replace(/\/+$/, '')
 
     //optFetch
-    let optFetch = getOptFetch(opt, DFLT)
+    let optFetch = getOptFetch(opt, DFLT, 'fetchHackerNews')
 
     //ids, 取得最新文章ID列表
     let ids = await fetchWithRetry(`${apiBase}/newstories.json`, optFetch)
@@ -103,7 +104,7 @@ async function fetchHackerNews(limit = DEFAULT_LIMIT, opt = {}) {
             return {
                 url: String(get(item, 'url', '') || `https://news.ycombinator.com/item?id=${get(item, 'id', '')}`).trim(),
                 time: toDatetimeUTC8(get(item, 'time', 0)),
-                title: String(get(item, 'title', '') || '').trim(),
+                title: toOneLine(String(get(item, 'title', '') || '')),
                 description: '',
                 from: 'Hacker News',
             }

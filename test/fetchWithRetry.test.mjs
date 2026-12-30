@@ -1,6 +1,9 @@
 import assert from 'assert'
+import http from 'http'
 import fetchWithRetry from '../src/fetchWithRetry.mjs'
 import serverForTest from './tools/serverForTest.mjs'
+import serveWith from './tools/serveWith.mjs'
+import captureLogs from './tools/captureLogs.mjs'
 import offlineFetch from './tools/offlineFetch.mjs'
 
 
@@ -124,6 +127,80 @@ describe('fetchWithRetry', function() {
         assert.strict.deepEqual(r, rr)
     })
 
+    it('連續得非2xx回應時釋放未讀完之連線, 開啟中之連線數不隨次數增加', async function() {
+        //以每次皆帶128KB本文之503回應, 於伺服器端計數開啟中之連線
+        let open = 0
+        let max = 0
+        let sv = http.createServer((req, res) => {
+            res.writeHead(503, { 'Content-Type': 'text/plain' })
+            res.end('x'.repeat(128 * 1024))
+        })
+        sv.on('connection', (socket) => {
+            open++
+            max = Math.max(max, open)
+            socket.on('close', () => {
+                open--
+            })
+        })
+        await new Promise((resolve) => sv.listen(0, '127.0.0.1', resolve))
+        let codes = new Set()
+        try {
+            for (let i = 0; i < 60; i++) {
+                await fetchWithRetry(`http://127.0.0.1:${sv.address().port}/x`, { maxRetries: 0, useShowLog: false })
+                    .catch((err) => codes.add(err.statusCode))
+            }
+        }
+        finally {
+            sv.closeAllConnections()
+            await new Promise((resolve) => sv.close(resolve))
+        }
+        assert.strict.deepEqual([...codes], [503])
+        assert.ok(max <= 5, `開啟中之連線最多${max}條`)
+    })
+
+    it('非2xx回應之本文取消一次; 取消失敗、遲未完成或沒有本文者, 錯誤仍為該HTTP錯誤', async function() {
+        let r = []
+        for (let cancel of [async () => {}, () => Promise.reject(new Error('cancel-x')), () => new Promise(() => {}), null]) {
+            let n = 0
+            let body = cancel && {
+                cancel: () => {
+                    n++
+                    return cancel()
+                },
+            }
+            let of = offlineFetch(() => ({ ok: false, status: 404, statusText: 'Not Found', headers: new Headers(), body }))
+            try {
+                let t = await captureLogs(() => fetchWithRetry('http://127.0.0.1:1/x', { ...optFast, maxRetries: 0 }))
+                r.push([t.error.message, t.error.statusCode, n, t.unhandled.length])
+            }
+            finally {
+                of.restore()
+            }
+        }
+        assert.strict.deepEqual(r, [['HTTP 404 Not Found', 404, 1, 0], ['HTTP 404 Not Found', 404, 1, 0], ['HTTP 404 Not Found', 404, 1, 0], ['HTTP 404 Not Found', 404, 0, 0]])
+    })
+
+    it('responseType為text且給decode時以其解碼, 傳入本文位元組與Content-Type, 不採encoding; 其他responseType不呼叫', async function() {
+        let args = []
+        let decode = (ab, contentType) => {
+            args.push([ab instanceof ArrayBuffer, ab.byteLength, contentType])
+            return 'decoded'
+        }
+        let respond = (headers) => () => new Response(new Uint8Array([49, 50]), { status: 200, headers })
+        let r = []
+        for (let [headers, o] of [[{ 'Content-Type': 'text/xml; charset=x' }, { responseType: 'text', encoding: 'big5' }], [{}, { responseType: 'text' }], [{}, { responseType: 'json' }]]) {
+            let of = offlineFetch(respond(headers))
+            try {
+                r.push(await fetchWithRetry('http://127.0.0.1:1/x', { ...optFast, maxRetries: 0, decode, ...o }))
+            }
+            finally {
+                of.restore()
+            }
+        }
+        assert.strict.deepEqual(r, ['decoded', 'decoded', 12])
+        assert.strict.deepEqual(args, [[true, 2, 'text/xml; charset=x'], [true, 2, '']])
+    })
+
     it('HTTP 429會重試', async function() {
         let c0 = svr.getCount('/status/429')
         await fetchWithRetry(svr.url('/status/429'), { ...optFast, maxRetries: 2 })
@@ -172,6 +249,29 @@ describe('fetchWithRetry', function() {
         let r = [e !== null, svr.getCount('/slow') - c0]
         let rr = [true, 1]
         assert.strict.deepEqual(r, rr)
+    })
+
+    it('method、headers與body原樣送出, 未給者為GET且無本文', async function() {
+        let sv = await serveWith(async (req) => {
+            let bs = []
+            for await (let b of req) {
+                bs.push(b)
+            }
+            return { method: req.method, type: req.headers['content-type'] || '', body: Buffer.concat(bs).toString('utf8') }
+        })
+        try {
+            let r = [
+                await fetchWithRetry(sv.url('/'), { ...optFast, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"a":"甲"}' }),
+                await fetchWithRetry(sv.url('/'), optFast),
+            ]
+            assert.strict.deepEqual(r, [
+                { method: 'POST', type: 'application/json', body: '{"a":"甲"}' },
+                { method: 'GET', type: '', body: '' },
+            ])
+        }
+        finally {
+            await sv.close()
+        }
     })
 
     it('未指定User-Agent時自動補預設值, 指定時以指定者為準', async function() {

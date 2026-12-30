@@ -104,7 +104,7 @@ async function fetchTwDataHoliday(checkDate, opt = {}) {
     let url = getOptReader('w-dwdata-hub fetchTwDataHoliday', opt)('url', API_URL, isestr, 'a non-empty string', API_URL)
 
     //optFetch
-    let optFetch = getOptFetch(opt, DFLT)
+    let optFetch = getOptFetch(opt, DFLT, 'fetchTwDataHoliday')
 
     //body
     let body = await fetchWithRetry(url, optFetch)

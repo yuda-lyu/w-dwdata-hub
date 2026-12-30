@@ -60,7 +60,13 @@ describe('unit-回應結構不符之處置', function() {
     //name, 呼叫, 上列各值之訊息(字串者全部相同), 個別欄位缺漏之案[說明,回應,訊息]
     let cases = [
         ['fetchTwseStock', () => fetchTwseStock('20260807', '2330', opt()), 'TWSE API returned: undefined', [
+            ['缺data', { stat: 'OK' }, 'TWSE 個股資料缺少 data 陣列，可能 API 格式變更'],
+            ['data非陣列', { stat: 'OK', data: { length: 1 }, tables: [] }, 'TWSE 個股資料缺少 data 陣列，可能 API 格式變更'],
             ['列非陣列', clone(fx.twseStockDay, (v) => v.data.push(null)), 'TWSE 個股資料含非陣列之列，可能 API 格式變更'],
+        ]],
+        ['fetchTwseStock(全市場)', () => fetchTwseStock('20260807', 'all', opt()), 'TWSE API returned: undefined', [
+            ['缺tables', { stat: 'OK' }, 'TWSE 全市場資料缺少 tables 陣列，可能 API 格式變更'],
+            ['tables非陣列', { stat: 'OK', data: [], tables: { length: 1 } }, 'TWSE 全市場資料缺少 tables 陣列，可能 API 格式變更'],
         ]],
         ['fetchTwseMargin', () => fetchTwseMargin('20260807', [], opt()), 'TWSE MI_MARGN API returned: undefined', [
             ['缺tables', { stat: 'OK' }, 'TWSE MI_MARGN: 找不到融資融券彙總資料表'],
@@ -174,6 +180,111 @@ describe('unit-回應結構不符之處置', function() {
         finally {
             globalThis.fetch = of
         }
+    })
+
+    //dropColumn, 去除CSV之一欄(首列為欄名, 夾具之引號內千分位先去除)
+    let dropColumn = (csv, i) => csv
+        .replace(/"([\d,]+)"/g, (m, v) => v.replace(/,/g, ''))
+        .split('\n')
+        .map((line) => line.split(',').filter((v, k) => k !== i).join(','))
+        .join('\n')
+
+    //runTaifex, 三支皆以夾具回應, 其一以指定之CSV取代, 回傳結果物件
+    let runTaifex = async (path, csv) => {
+        let of = globalThis.fetch
+        globalThis.fetch = async (u) => {
+            let d = [['futDataDown', fx.taifexFuturesCsv], ['futContractsDateDown', fx.taifexInstitutionalCsv], ['pcRatioDown', fx.taifexPcRatioCsv]]
+                .find(([k]) => String(u).includes(k))
+            return new Response(encodeBig5(d[0] === path ? csv : d[1]), { status: 200 })
+        }
+        try {
+            return await fetchTaifex('20260807', { interRequestDelayMs: 0, maxRetries: 0, useShowLog: false })
+        }
+        finally {
+            globalThis.fetch = of
+        }
+    }
+
+    //[說明, 所屬網址之檔名, 原CSV, 結果物件之鍵, 不屬必要之欄, 缺欄時之訊息]
+    let csvs = [
+        ['台指期行情', 'futDataDown', fx.taifexFuturesCsv, 'futures', ['交易日期', '契約', '到期月份(週別)'], '台指期行情: 台指期行情：缺少必要欄位（可能官方變更欄位用語）'],
+        ['三大法人', 'futContractsDateDown', fx.taifexInstitutionalCsv, 'institutional', ['日期', '商品名稱', '身份別'], '三大法人: 三大法人期貨未平倉：缺少必要欄位（可能官方變更欄位用語）'],
+        ['Put/Call Ratio', 'pcRatioDown', fx.taifexPcRatioCsv, 'pcRatio', ['日期'], 'Put/Call Ratio: Put/Call Ratio：找不到賣權與買權欄位（可能官方變更欄位用語）'],
+    ]
+
+    for (let [title, path, csv, key, others, msg] of csvs) {
+
+        it(`fetchTaifex之${title}: 缺任一數值欄位即記為該項失敗, 其餘兩項照常`, async function() {
+            let ok = await runTaifex(path, csv)
+            assert.deepEqual(ok.errors, [])
+            let fields = csv.split('\n')[0].split(',')
+            let names = fields.filter((v) => !others.includes(v))
+            assert.ok(names.length >= 6)
+            for (let name of names) {
+                let t = await runTaifex(path, dropColumn(csv, fields.indexOf(name)))
+                assert.deepEqual(t.errors, [msg], name)
+                assert.deepEqual({ ...t, errors: null, [key]: null }, { ...ok, errors: null, [key]: null }, name)
+                assert.equal(t[key], null, name)
+            }
+        })
+
+        it(`fetchTaifex之${title}: 只有一列資料時照常成功`, async function() {
+            let t = await runTaifex(path, csv.split('\n').slice(0, 2).join('\n'))
+            assert.deepEqual(t.errors, [])
+            assert.ok(t[key])
+        })
+
+    }
+
+    it('fetchTwseMargin、fetchTpexMargin: 指定代號時, 沒有代號之列不選入', async function() {
+        let noCode = (o) => clone(o, (v) => v.tables.forEach((t) => (t.data || []).forEach((row) => {
+            row[0] = null
+        })))
+        let codes = ['null', 'true', 'x']
+        await assert.rejects(run(() => fetchTwseMargin('20260807', codes, opt()), noCode(fx.twseMargin)), { message: '指定個股不在上市融資融券資料中（可能為上櫃股或代碼有誤）' })
+        await assert.rejects(run(() => fetchTpexMargin('20260807', codes, opt()), noCode(fx.tpexMargin)), { message: '指定個股不在上櫃融資融券資料中（可能為上市股或代碼有誤）' })
+    })
+
+    it('fetchTwseMargin: 各欄之名稱與位置皆須相符, 不符者拒絕而不解析', async function() {
+        let msg = (i, key, name) => `TWSE 融資融券資料欄位佈局與預期不符（index${i} 應含「${key}」實為「${name}」）；可能 API 格式變更，停止解析以免產生錯誤資料`
+        let keys = ['代號', '名稱', '買進', '賣出', '現金償還', '前日餘額', '今日餘額', '限額', '買進', '賣出', '現券償還', '前日餘額', '今日餘額', '限額', '資券互抵', '註記']
+        let go = (f) => run(() => fetchTwseMargin('20260807', [], opt()), clone(fx.twseMargin, f))
+        for (let i = 0; i < keys.length; i++) {
+            await assert.rejects(go((v) => {
+                v.tables[1].fields[i] = 'x'
+            }), { message: msg(i, keys[i], 'x') })
+        }
+        //欄數相符而次序不同
+        await assert.rejects(go((v) => {
+            let f = v.tables[1].fields
+            f.splice(2, 2, f[3], f[2])
+        }), { message: msg(2, '買進', '賣出') })
+        //欄名缺值
+        await assert.rejects(go((v) => {
+            v.tables[1].fields[15] = null
+        }), { message: msg(15, '註記', '') })
+        //欄數不足者照既有訊息
+        await assert.rejects(go((v) => {
+            v.tables[1].fields.pop()
+        }), { message: 'TWSE 融資融券資料欄數不符預期（fields 15 欄，應 >= 16），可能 API 格式變更' })
+    })
+
+    it('fetchTwseMargin: 標題改名時取欄位佈局相符之表, 只有欄名含融資與融券而佈局不同之表不採用', async function() {
+        let other = { title: '其他資料表', fields: ['融資', '融券', ...Array(14).fill('x')], data: [['c', 'n', ...Array(14).fill('1')]] }
+        let rr = await run(() => fetchTwseMargin('20260807', [], opt()), fx.twseMargin)
+        let r = await run(() => fetchTwseMargin('20260807', [], opt()), clone(fx.twseMargin, (v) => {
+            v.tables[1].title = '信用交易明細'
+            v.tables.unshift(null, other, { title: '同佈局而無資料', fields: v.tables[1].fields, data: [] }, { title: '缺欄名', data: [[1]] })
+        }))
+        assert.ok(rr.data.length > 0)
+        assert.deepEqual(r, rr)
+        //只有一列資料者照樣採用
+        let one = await run(() => fetchTwseMargin('20260807', [], opt()), clone(fx.twseMargin, (v) => {
+            v.tables[1].title = '信用交易明細'
+            v.tables[1].data.length = 1
+        }))
+        assert.deepEqual(one.data, rr.data.slice(0, 1))
+        await assert.rejects(run(() => fetchTwseMargin('20260807', [], opt()), { stat: 'OK', tables: [other] }), { message: 'TWSE MI_MARGN: 找不到融資融券彙總資料表' })
     })
 
     it('匯出之TPEX_FIELD_MAP為副本, 使用端改寫不影響解析', async function() {

@@ -74,7 +74,7 @@ async function fetchTpexMargin(dateStr, stockCodes, opt = {}) {
     let baseUrl = rd('baseUrl', BASE_URL, isestr, 'a non-empty string', BASE_URL).replace(/\/+$/, '')
 
     //optFetch
-    let optFetch = getOptFetch(opt, DFLT)
+    let optFetch = getOptFetch(opt, DFLT, 'fetchTpexMargin')
     let useShowLog = optFetch.useShowLog
 
     //url
@@ -120,7 +120,8 @@ async function fetchTpexMargin(dateStr, stockCodes, opt = {}) {
         throw new Error('TPEX 融資融券資料含非陣列之列，可能 API 格式變更')
     }
     if (targetCodes.length > 0) {
-        rows = rows.filter((row) => targetCodes.includes(String(row[0] || '').trim()))
+        let codes = new Set(targetCodes)
+        rows = rows.filter((row) => codes.has(String(row[0] || '').trim()))
         if (rows.length === 0) {
             throw new Error('指定個股不在上櫃融資融券資料中（可能為上市股或代碼有誤）')
         }

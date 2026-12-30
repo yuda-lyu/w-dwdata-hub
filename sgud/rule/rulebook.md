@@ -65,6 +65,11 @@
 | `decodeEntities`、`parseIntComma`、`parseNum`、`yamlEscape` | `test/unit-textHandling.test.mjs`、`test/decodeEntities.test.mjs` |
 | `buildTagRe`、`extractTitle`、`fetchAisixiang` 與 `fetchGuancha` 之標籤比對 | `test/unit-tagAttrs.test.mjs` |
 | `safeFilename` | `test/safeFilename.test.mjs` |
+| `htmlToMarkdown`、`stripHtml`、`readTagAttrs`、`escapeTagGt` | `test/htmlToMarkdown.test.mjs`、`test/stripHtml.test.mjs`、`test/readTagAttrs.test.mjs`、`test/escapeTagGt.test.mjs` |
+| 訂閱源之編碼(`decodeXml`、`fetchWithRetry` 之 `decode`) | `test/decodeXml.test.mjs`、`test/fetchRSS.test.mjs`〈訂閱源之編碼〉、`test/fetchWithRetry.test.mjs` |
+| 輸出欄位單行化與標題去站名(`toOneLine`、`stripSiteName`、`extractTitle`) | `test/unit-singleLineFields.test.mjs`、`test/toOneLine.test.mjs`、`test/stripSiteName.test.mjs` |
+| 翻頁合併與代號比對之工作量 | `test/unit-largeData.test.mjs` |
+| 非 2xx 回應之連線釋放 | `test/fetchWithRetry.test.mjs`、`test/unit-fetchMopsTimeout.test.mjs` |
 | `fetchWithRetry` 重試政策(`wsemi` `pmRetry`) | `test/unit-fetchWithRetryPolicy.test.mjs`、`test/fetchWithRetry.test.mjs` |
 | `fetchWithRetry` 之 `headers`、`retryStatus`、`responseType` | `test/unit-fetchWithRetryOptions.test.mjs` |
 | `fetchAisixiang`、`fetchGuancha` 之失敗表達、必要結構、翻頁、`message` 與實體解碼 | `test/unit-errorContract.test.mjs` |
@@ -84,6 +89,7 @@
 - 本套件測試:真 Chrome 案例改為 `W_TEST_INSTALLED_CHROME=1` 才執行.
 - 設定讀取收嚴、給了而無效之資料識別值改拒收、錯誤訊息不帶值、實體解碼與數值解析之改變:逐項見 README〈Breaking changes〉.
 - 晚於 1.0.99:失敗之表達、`failedPages`、必要結構、`fetchMops` 查詢時限、`fetchMoneydj` 回呼、訊息字面與過程訊息之改變,逐項見 README〈Breaking changes〉.
+- 晚於 1.0.101:二擇一之識別同時給者拒收、缺主要陣列或必要欄位者視為失敗、訂閱源依標示之編碼解碼、輸出欄位單行化、去站名之條件、markdown 之區塊換行、`safeFilename` 之三個上限、`fetchMops` 之重試延遲與分頁時限,逐項見 README〈Breaking changes〉.
 
 ## 四、日期與時間處理
 
@@ -135,12 +141,15 @@
   | `fetchAisixiang`／`fetchGuancha` 之 `name`、`slug`、`keyword`、`id`、`aid`、`url` | 刻意不套(資料引數,非設定鍵;`slug`、`id`、`aid` 另驗格式,見 R-DWH-IN-02) |
 
 - 回呼鍵(`fetchMoneydj` 之 `onPageDone`、`onPageFail`):以 `rd(鍵, null, isfun, …)` 讀,呼叫時一律 `await`;同步拋錯、被拒之 Promise 與 thenable 處置相同(整個呼叫 reject),不得產生未處理之拒絕.盤點 `rg -n "await onPage(Done|Fail)\(" src` 應見 2 處.
+- `opt.debug` 之提示一律指名使用端所呼叫之函數:`getOptFetch(opt, DFLT, '<函數名>')` 之第三引數為必給(`fetchAisixiang` 等一檔多函數者用檔名).盤點 `git grep -n "getOptFetch(opt, DFLT" -- src` 應見 15 處,各帶函數名;`fetchGuancha`、`fetchMops` 不經 `getOptFetch`,自行以 `getOptReader` 讀.
+- 所用之抓取層沒有對應選項而不生效之鍵(以 curl 抓取者之 `baseDelayMs`、`maxDelayMs`)於 README 寫明,並經 `warnUnusedDelay` 提示.盤點 `git grep -n "    warnUnusedDelay(rd)" -- src` 應見 2 處:`fetchGuancha`、`fetchRSS`(限 `method` 為 `'curl'`).
 - 狀態:已套.
 
 ### R-DWH-IN-02 資料識別值與寫入目標:給了而無效即拒收
 
 - 規則:`stockCodes`(五個函數)一律經 `getStockCodes`(未給／空陣列＝全市場;否則須為非空字串之陣列);`fetchTwseStock` 之 `stockCode`、`fetchAisixiang` 之 `aid`／`id`／`slug`、`fetchGuancha` 之 `slug` 接入網址前驗格式;不符即拋固定訊息且不發出請求.遠端回傳之民國日期格式異常(年份非全數字之正整數,或月日非 4 碼數字;`' 12'`、`'12.0'`、`'1e3'` 亦屬異常)即拋錯,不產生 `NaN` 或錯誤年份之日期.
 - 盤點:`git grep -n "getStockCodes(" -- src`(5 個呼叫端+定義);`git grep -n "invalid stockCode:\|invalid opt\.\(aid\|id\|slug\)" -- src`(`fetchTwseStock` 1、`fetchAisixiang` 4、`fetchGuancha` 2;`fetchAisixiang` 之 `aid` 另含「未給 `url` 時必填」一則).
+- 二擇一之識別選項同時給者亦拒收(不知該以何者為準),一律經 `assertNotBoth`,置於格式檢查與任何請求之前.盤點 `git grep -n "^    assertNotBoth(" -- src` 應見 5 處:`fetchAisixiang` 之 `name`／`slug`、`keyword`／`id`、`aid`／`url`,`fetchGuancha` 之 `name`／`slug` 2 處.其餘公開函數無此類成對選項.
 - 狀態:已套.
 
 ### R-DWH-IN-03 錯誤訊息不帶輸入值
@@ -157,6 +166,11 @@
 ### R-DWH-IN-04 文字處理單一實作
 
 - 規則:HTML 實體解碼只經 `decodeEntities`(逐個解碼分號結尾之參照,網址之 `&reg=…` 不得被改寫);markdown frontmatter 之字串值一律經 `yamlEscape`;比對 HTML 標籤一律經 `buildTagRe`(標籤名後可有空白與屬性,不誤中名稱相近之標籤),標題抽取只有 `extractTitle` 一份;產生檔名只經 `safeFilename`(wsemi `sanitizeFileName`).自 HTML 取出之作者名、主題名、標題與署名皆須解碼且只解一趟;先去標籤、再解碼、再切分(如「作者：標題」),解碼後不再去標籤.
+- 輸出之標題、作者、主題名、分類、來源與日期為單行,HTML、XML 與 JSON 來源皆同:文字欄位最後一律經 `toOneLine`(折行收為一個空白,行內空白照留),盤點 `git grep -n "toOneLine(" -- src`(扣除該檔本身)應見 `fetchAisixiang` 6、`fetchGuancha` 4、`fetchRSS` 3、`fetchStatementdog` 2、`fetchAiNewsAggregator` 2、`extractTitle`、`fetchCnyes`、`fetchHackerNews`、`fetchMoneydj` 各 1;`fetchMops` 之 `data` 與股票、假日資料為站方資料之原值,刻意不套;由正則取出之「日期 時間」以 `replace(/\s+/g, ' ')` 固定一個空白(`fetchGuancha` 之 `extractPubTime`、`fetchMoneydj` 之 `time`).標題去站名只經 `stripSiteName`(須有分隔符,去除後為空者維持原文).
+- 標籤屬性一律經 `readTagAttrs`(雙引號、單引號、不加引號;引號內之 `>` 不是標籤結尾);`htmlToMarkdown` 與 `stripHtml` 於移除 script、style 與註解之後先經 `escapeTagGt`,其後之正則式才得以 `>` 為標籤結尾.標籤至文末仍未結束者,自該處起不再找標籤(不逐一重掃).站方清單頁之連結解析(`fetchAisixiang`、`fetchGuancha` 之 `href="…"` 正則)刻意不套:以站方現行寫法之網址樣式比對,寫法改變時由必要結構檢查(R-DWH-FT-02)報錯.
+- `htmlToMarkdown` 與 `stripHtml` 之換行規則相同:`</div>`、`</li>`、`</tr>`、`</blockquote>`、標題與段落之結尾及 `<br>` 換行,連續三個以上之換行收為兩個;同一列之儲存格以一個空白分隔;相鄰粗體標記之抵銷只在同一行內,不跨段落.區塊之「開頭」與未列之區塊標籤(如 `section`、`dt`)刻意不換行.
+- `safeFilename` 之結果同時不超過 200 個碼位、200 個 UTF-16 碼元、240 個 UTF-8 位元組,以字位(`Intl.Segmenter`)截斷,截斷後再清洗一次.
+- XML 之編碼只經 `decodeXml`(BOM、標頭、宣告、UTF-8);HTML 與 JSON 來源固定 UTF-8,期交所 CSV 固定 Big5.
 - 盤點:`git grep -n "htmlDecode" -- src` 只有 `src/decodeEntities.mjs`;`git grep -n "yamlEscape(" -- src` 應見 `fetchAisixiang` 之 `title`、`source` 與 `fetchGuancha` 之 `title`、`source`、`author`、`published` 各列;Grep `<(title|h[1-6]|dt)>` 於 `src/` 只有註解.
 - 狀態:已套.
 
@@ -165,8 +179,9 @@
 - `fetchRSS` 之 `method: 'auto'` 只為「系統無 curl」與「該站擋 curl」而退回內建 fetch;curl 以 `reason: 'internal-address'` 擋下者(公開網址轉址至內網)原樣拋出,不得退回——內建 fetch 自行跟隨轉址,退回即繞過該項檢查.測試 `fetchRSS.test.mjs`(以本機代理回轉址).
 
 - 規則:`fetchWithRetry` 之重試經 `wsemi` 之 `pmRetry`:共 `maxRetries+1` 次、線性退避 `min(baseDelayMs×n, maxDelayMs)`、只重試 5xx／429／`retryStatus`／網路層錯誤、以最後之錯誤 reject;修改此處前後以 `test/unit-fetchWithRetryPolicy.test.mjs` 對照.
-- `fetchMops` 之啟動、導航、查詢三處重試同樣經 `pmRetry`,不自寫迴圈:等待 `min(5000×n, 30000)` 毫秒;導航以最後之原錯誤 reject,查詢用盡後交回最後之錯誤結果.盤點 `rg -n "pmRetry\(" src` 應見 4 處(`fetchMops` 3、`fetchWithRetry` 1).
+- `fetchMops` 之啟動、導航、查詢三處重試同樣經 `pmRetry`,不自寫迴圈:等待 `min(baseDelayMs×n, maxDelayMs)` 毫秒(預設 5000、30000,取自 `opt`);導航以最後之原錯誤 reject,查詢用盡後交回最後之錯誤結果.盤點 `rg -n "pmRetry\(" src` 應見 4 處(`fetchMops` 3、`fetchWithRetry` 1).
 - `headers`、`retryStatus` 於呼叫當下取副本;標頭名稱不分大小寫,使用端已給有效之 `User-Agent` 者不補預設且照其寫法送出;`retryStatus` 各元素須為十進位整數或其字串,任一元素不合格即整個視為未給(`rd.arr` 之語意,不只剔除該元素).
+- 非 2xx 回應於拋錯前取消未讀之本文(不等待,失敗不取代原錯誤),否則連線留待回收,連續重試時開啟中之連線隨次數增加.站點:`fetchWithRetry` 之 `fetchOnce`、`fetchMops` 之 `queryInPage`,皆已套;盤點 `git grep -n "\.cancel()" -- src` 應見 2 處.
 - 狀態:已套.
 
 ## 六、抓取結果與失敗之表達
@@ -190,8 +205,8 @@
   | `fetchAisixiang` 作者清單、主題清單,`fetchGuancha` 作者索引 | 至少 1 筆(站方必有) | 已套 |
   | `fetchGuancha` 列表頁 | `ul.list-wrap`、`ul.column-list` 或 `ul.auther-column-list`(作者頁,站方之拼法);且其內無連結 | 已套 |
   | `fetchCnyes` | `items.data` 為陣列(空陣列為沒有更多資料) | 已套 |
-  | `fetchTwseStock`、`fetchTwseMargin`、`fetchTwseT86`、`fetchTpexStock`、`fetchTpexMargin`、`fetchTpex3insti` | 目標表存在、欄位相符、各列為陣列 | 已套 |
-  | `fetchTaifex` | 行情之到期月份欄、Put/Call Ratio 之買賣權欄 | 已套 |
+  | `fetchTwseStock`、`fetchTwseMargin`、`fetchTwseT86`、`fetchTpexStock`、`fetchTpexMargin`、`fetchTpex3insti` | 目標表或主要陣列存在(`fetchTwseStock`:單一股票為 `data`,全市場為 `tables`)、欄位相符、各列為陣列;以固定 index 解析者(`fetchTwseMargin`、`fetchTpexMargin`)逐欄核對關鍵欄位之名稱與位置,備援選表亦同 | 已套(`fetchTpexStock` 回傳原始列與欄名、不依欄名解讀,備援只核對欄數,刻意不套) |
+  | `fetchTaifex` | 三支 CSV 各自之全部所需欄位(`FUTURES_FIELDS` 與到期月份、`INSTITUTIONAL_FIELDS` 與身份別、`PC_RATIO_FIELDS`),缺任一者該支失敗 | 已套 |
   | `fetchHackerNews`、`fetchAiNewsAggregator`、`fetchMoneydj` 之單頁 | — | 刻意不套(取不到「沒有資料」之真實樣本;`fetchMoneydj` 全部頁面皆 0 筆時 reject) |
 
 - 遠端欄位一律以 `get` 取並先驗型別,不得因回應為 `null` 或缺欄而拋裸 `TypeError`.
@@ -205,7 +220,8 @@
 
 ### R-DWH-FT-04 等待外部者皆有時限
 
-- 規則:每一處等待外部回應者須有時限.`fetchMops` 之頁內請求以 `opt.timeout` 為限(頁內 `AbortController`,涵蓋讀取回應內容),node 端另以 `timeout` 加 10 秒為保護時限;關閉瀏覽器以 30 秒為限,其失敗不取代結果或原錯誤.頁內執行之函數會被序列化,不得引用模組層之變數,參數一律經 `evaluate` 之引數傳入.
+- 規則:每一處等待外部回應者須有時限.`fetchMops` 之頁內請求以 `opt.timeout` 為限(頁內 `AbortController`,涵蓋讀取回應內容),node 端另以 `timeout` 加 10 秒為保護時限;啟動以 `w-playwright` 之 `timeout`、導航以 `page.goto` 之 `timeout` 為限;開啟分頁以 60 秒、頁面等待以該秒數加 10 秒為限(`pmTimeout`),逾時者照常關閉瀏覽器後 reject.關閉瀏覽器以 30 秒為限,其失敗不取代結果或原錯誤.頁內執行之函數會被序列化,不得引用模組層之變數,參數一律經 `evaluate` 之引數傳入.
+- 盤點:`git grep -n "browser\.\|page\." -- src/fetchMops.mjs` 之每一個 `await` 皆有上述時限之一.
 - 測試:`test/unit-fetchMopsTimeout.test.mjs`.
 - 狀態:已套.
 
@@ -213,4 +229,11 @@
 
 - 規則:匯出或回傳模組層之表、物件者交副本(`KNOWN_TOPICS`、`MARKET_KINDS`、`TPEX_FIELD_MAP`、`fetchGuancha` 之 `lookupTopic`),模組內一律讀私有之原表.不凍結(使用端可就地排序).
 - 盤點:`rg -n "^export \{" src` 逐一核對所匯出之物件;`rg -n "^let (KNOWN_TOPICS|MARKET_KINDS|TPEX_FIELD_MAP) = " src` 之 3 處皆由私有表複製.
+- 狀態:已套.
+
+### R-DWH-FT-06 工作量隨資料量成比例
+
+- 規則:翻頁結果逐筆 `push` 進同一陣列,不以 `concat` 逐頁重建(每頁複製先前全部結果),亦不以展開運算子一次傳入整頁(元素過多時超出引數上限);以代號清單過濾資料列時先轉 `Set` 再查詢,比對方式為全等.
+- 盤點:`git grep -n "\.concat(\|push(\.\.\." -- src` 應為 0 命中;`git grep -n "new Set(targetCodes)" -- src` 應見 5 處(`fetchTwseMargin`、`fetchTwseT86`、`fetchTpexStock`、`fetchTpexMargin`、`fetchTpex3insti`).
+- 測試:`test/unit-largeData.test.mjs`(以複製與走訪之次數斷言,不以耗時).
 - 狀態:已套.

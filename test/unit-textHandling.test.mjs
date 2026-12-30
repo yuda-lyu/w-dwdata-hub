@@ -112,7 +112,7 @@ describe('unit-textHandling', function() {
             }
             let ls = front(t.markdown)
             let r = [ls[0], ls[1], t.title]
-            let rr = ['title: "甲\\"乙\\\\丙: 丁 戊"', 'source: "http://127.0.0.1:1/data/1.html?x=\\"a"', '甲"乙\\丙: 丁\n戊']
+            let rr = ['title: "甲\\"乙\\\\丙: 丁 戊"', 'source: "http://127.0.0.1:1/data/1.html?x=\\"a"', '甲"乙\\丙: 丁 戊']
             assert.strict.deepEqual(r, rr)
         })
 

@@ -725,9 +725,10 @@ describe('unit-optReading', function() {
                 w('getOptFetch', 'timeout', KIND.timer, '30000'),
                 w('getOptFetch', 'useShowLog', KIND.bol, 'true'),
             ]],
-            ['fetchWithRetry', (o) => fetchWithRetry(svr.url('/json/ok'), { ...o, method: n, headers: n, body: n, responseType: s, encoding: n, timeout: s, maxRetries: s, baseDelayMs: s, maxDelayMs: s, retryStatus: s, label: n, useShowLog: s }), [
+            ['fetchWithRetry', (o) => fetchWithRetry(svr.url('/json/ok'), { ...o, method: n, headers: n, body: n, responseType: s, encoding: n, decode: s, timeout: s, maxRetries: s, baseDelayMs: s, maxDelayMs: s, retryStatus: s, label: n, useShowLog: s }), [
                 w('fetchWithRetry', 'baseDelayMs', KIND.timer, '5000'),
                 w('fetchWithRetry', 'body', KIND.str, 'null'),
+                w('fetchWithRetry', 'decode', 'a function', 'null'),
                 w('fetchWithRetry', 'encoding', KIND.str, 'utf-8'),
                 w('fetchWithRetry', 'headers', 'an object', '{}'),
                 w('fetchWithRetry', 'label', KIND.str, 'fetchWithRetry'),
@@ -852,19 +853,85 @@ describe('unit-optReading', function() {
             })
             let r = null
             try {
-                r = await collect((o) => fetchMops({ ...o, pageUrl: n, apiUrl: n, maxRetries: 4294967296, timeout: 0, useShowLog: s }))
+                r = await collect((o) => fetchMops({ ...o, pageUrl: n, apiUrl: n, maxRetries: 4294967296, timeout: 0, baseDelayMs: s, maxDelayMs: 0, useShowLog: s }))
             }
             finally {
                 restore()
             }
             let rr = [
                 w('fetchMops', 'apiUrl', KIND.str, 'https://mops.twse.com.tw/mops/api/t146sb10'),
+                w('fetchMops', 'baseDelayMs', KIND.timer, '5000'),
+                w('fetchMops', 'maxDelayMs', KIND.timer, '30000'),
                 w('fetchMops', 'maxRetries', KIND.count, '10'),
                 w('fetchMops', 'pageUrl', KIND.str, 'https://mops.twse.com.tw/mops/#/web/t146sb10'),
                 w('fetchMops', 'timeout', KIND.timer, '30000'),
                 w('fetchMops', 'useShowLog', KIND.bol, 'true'),
             ].sort()
             assert.strict.deepEqual(r, rr)
+        })
+
+        it('共用之抓取鍵(timeout等)之警告指名所呼叫之函數, 每函數每鍵一次', async function() {
+            //[名稱, 呼叫, 該函數之預設(timeout、baseDelayMs、maxDelayMs)]
+            let fns = [
+                ['fetchAiNewsAggregator', (o) => fetchAiNewsAggregator(o), [30000, 3000, 15000]],
+                ['fetchAisixiang', (o) => fetchAuthorsList(o), [30000, 5000, 30000]],
+                ['fetchCnyes', (o) => fetchCnyes(o), [30000, 5000, 30000]],
+                ['fetchHackerNews', (o) => fetchHackerNews(1, o), [30000, 3000, 15000]],
+                ['fetchMoneydj', (o) => fetchMoneydj({ ...o, totalPages: 1 }), [30000, 5000, 30000]],
+                ['fetchRSS', (o) => fetchRSS('http://feed.invalid/rss', o), [30000, 3000, 15000]],
+                ['fetchStatementdog', (o) => fetchStatementdog(o), [30000, 5000, 30000]],
+                ['fetchTaifex', (o) => fetchTaifex('20260807', { ...o, interRequestDelayMs: 0 }), [15000, 5000, 30000]],
+                ['fetchTpex3insti', (o) => fetchTpex3insti('20260807', [], o), [15000, 5000, 30000]],
+                ['fetchTpexMargin', (o) => fetchTpexMargin('20260807', [], o), [15000, 5000, 30000]],
+                ['fetchTpexStock', (o) => fetchTpexStock('20260807', [], o), [15000, 5000, 30000]],
+                ['fetchTwDataHoliday', (o) => fetchTwDataHoliday('20260101', o), [30000, 5000, 30000]],
+                ['fetchTwseMargin', (o) => fetchTwseMargin('20260807', [], o), [15000, 5000, 30000]],
+                ['fetchTwseStock', (o) => fetchTwseStock('20260807', '2330', o), [10000, 5000, 30000]],
+                ['fetchTwseT86', (o) => fetchTwseT86('20260807', [], o), [15000, 5000, 30000]],
+            ]
+            let msgs = []
+            let of = offlineFetch(() => new Response('x', { status: 404 }))
+            let sp = spyTimers(() => true)
+            try {
+                for (let k of [1, 2]) {
+                    for (let [, call] of fns) {
+                        await quiet(() => call({ debug: true, funLog: (m) => msgs.push(m), timeout: s, baseDelayMs: s, maxDelayMs: s, useShowLog: s, maxRetries: k }).catch(() => {}))
+                    }
+                }
+            }
+            finally {
+                sp.restore()
+                of.restore()
+            }
+            let rr = fns.flatMap(([name, , [timeout, baseDelayMs, maxDelayMs]]) => [
+                w(name, 'timeout', KIND.timer, timeout),
+                w(name, 'baseDelayMs', KIND.timer, baseDelayMs),
+                w(name, 'maxDelayMs', KIND.timer, maxDelayMs),
+                w(name, 'useShowLog', KIND.bol, 'true'),
+            ])
+            assert.strict.deepEqual(msgs.sort(), rr.sort())
+        })
+
+        it('以curl抓取者給baseDelayMs、maxDelayMs時各提示一次不生效, 未給、未開debug或改以fetch抓取者不提示', async function() {
+            let u = (fn, key) => `[w-dwdata-hub ${fn}] unused opt.${key}: must be omitted when fetching by curl (its retry delay is fixed), ignored`
+            let o = { maxRetries: 0, useShowLog: false }
+            let calls = [
+                ['fetchGuancha', (v) => guanchaArticle({ ...o, ...v, url: svr.url('/json/ok'), baseUrl: svr.url('') })],
+                ['fetchRSS', (v) => fetchRSS(svr.url('/rss/feed.xml'), { ...o, ...v, method: 'curl' })],
+            ]
+            for (let [fn, call] of calls) {
+                let r = []
+                for (let v of [{ baseDelayMs: 1, maxDelayMs: 2 }, { baseDelayMs: 1 }, {}]) {
+                    getOptReader.resetWarned()
+                    r.push(await collect((d) => call({ ...d, ...v })))
+                }
+                r.push(await collect((d) => call({ funLog: d.funLog, baseDelayMs: 1, maxDelayMs: 2 })))
+                assert.strict.deepEqual(r, [[u(fn, 'baseDelayMs'), u(fn, 'maxDelayMs')], [u(fn, 'baseDelayMs')], [], []])
+            }
+            for (let method of ['fetch', 'auto']) {
+                let r = await collect((d) => fetchRSS(svr.url('/rss/feed.xml'), { ...o, ...d, method, baseDelayMs: 1, maxDelayMs: 2 }))
+                assert.strict.deepEqual(r, [])
+            }
         })
 
         it('fetchGuancha: timeout低於下限(0)時提示改用預設', async function() {
