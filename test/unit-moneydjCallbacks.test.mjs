@@ -95,6 +95,31 @@ describe('unit-fetchMoneydj之回呼', function() {
 
     }
 
+    //revoked, 已撤銷之代理物件; 目標為函數者typeof仍為function, 呼叫即拋TypeError
+    let revoked = (target) => {
+        let r = Proxy.revocable(target, {})
+        r.revoke()
+        return r.proxy
+    }
+
+    for (let key of ['onPageDone', 'onPageFail']) {
+
+        it(`${key}為已撤銷之代理函數者呼叫時拋TypeError使整個呼叫reject, 無未處理之拒絕; 為已撤銷之代理物件者視為未給`, async function() {
+            let t = await captureLogs(() => fetchMoneydj({ ...opt, [key]: revoked(() => {}) }))
+            assert.ok(t.error instanceof TypeError)
+            assert.deepEqual(t.unhandled, [])
+            let t2 = await captureLogs(() => fetchMoneydj({ ...opt, [key]: revoked({}) }))
+            assert.equal(t2.error, null)
+            assert.deepEqual([titles(t2.value), t2.unhandled], [['t1', 't3'], []])
+        })
+
+    }
+
+    it('onPageFail為已撤銷之代理函數而各頁皆成功者不呼叫, 結果照常回傳', async function() {
+        let t = await captureLogs(() => fetchMoneydj({ ...opt, totalPages: 1, onPageFail: revoked(() => {}) }))
+        assert.deepEqual([t.error, titles(t.value), t.unhandled], [null, ['t1'], []])
+    })
+
     it('useShowLog為true時失敗之頁印出一列, 訊息內之網址遮罩', async function() {
         let t = await captureLogs(() => fetchMoneydj({ ...opt, useShowLog: true }))
         assert.deepEqual(t.lines, ['[Page 2] 抓取失敗，已跳過：HTTP 404 Not Found'])

@@ -1,4 +1,4 @@
-import get from 'lodash-es/get.js'
+import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import isstr from 'wsemi/src/isstr.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import isenum from 'wsemi/src/isenum.mjs'
@@ -408,7 +408,7 @@ async function fetchTaifex(dateStr, opt = {}) {
         futures = await fetchFuturesData(dateSlash, cfg)
     }
     catch (err) {
-        let msg = `台指期行情: ${get(err, 'message', err)}`
+        let msg = `台指期行情: ${getErrorMessage(err) || 'fetch failed'}`
         if (useShowLog) {
             console.error(maskUrlInText(msg))
         }
@@ -421,7 +421,7 @@ async function fetchTaifex(dateStr, opt = {}) {
         institutional = await fetchInstitutionalData(dateSlash, cfg)
     }
     catch (err) {
-        let msg = `三大法人: ${get(err, 'message', err)}`
+        let msg = `三大法人: ${getErrorMessage(err) || 'fetch failed'}`
         if (useShowLog) {
             console.error(maskUrlInText(msg))
         }
@@ -434,7 +434,7 @@ async function fetchTaifex(dateStr, opt = {}) {
         pcRatio = await fetchPCRatio(dateSlash, cfg)
     }
     catch (err) {
-        let msg = `Put/Call Ratio: ${get(err, 'message', err)}`
+        let msg = `Put/Call Ratio: ${getErrorMessage(err) || 'fetch failed'}`
         if (useShowLog) {
             console.error(maskUrlInText(msg))
         }

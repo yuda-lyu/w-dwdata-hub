@@ -912,26 +912,31 @@ describe('unit-optReading', function() {
             assert.strict.deepEqual(msgs.sort(), rr.sort())
         })
 
-        it('以curl抓取者給baseDelayMs、maxDelayMs時各提示一次不生效, 未給、未開debug或改以fetch抓取者不提示', async function() {
-            let u = (fn, key) => `[w-dwdata-hub ${fn}] unused opt.${key}: must be omitted when fetching by curl (its retry delay is fixed), ignored`
+        it('以curl抓取者之baseDelayMs、maxDelayMs為生效之鍵, 有效值不提示, 無效值於fetchGuancha提示改用預設', async function() {
             let o = { maxRetries: 0, useShowLog: false }
             let calls = [
-                ['fetchGuancha', (v) => guanchaArticle({ ...o, ...v, url: svr.url('/json/ok'), baseUrl: svr.url('') })],
-                ['fetchRSS', (v) => fetchRSS(svr.url('/rss/feed.xml'), { ...o, ...v, method: 'curl' })],
+                (v) => guanchaArticle({ ...o, ...v, url: svr.url('/json/ok'), baseUrl: svr.url('') }),
+                (v) => fetchRSS(svr.url('/rss/feed.xml'), { ...o, ...v, method: 'curl' }),
+                (v) => fetchRSS(svr.url('/rss/feed.xml'), { ...o, ...v, method: 'fetch' }),
+                (v) => fetchRSS(svr.url('/rss/feed.xml'), { ...o, ...v, method: 'auto' }),
             ]
-            for (let [fn, call] of calls) {
-                let r = []
-                for (let v of [{ baseDelayMs: 1, maxDelayMs: 2 }, { baseDelayMs: 1 }, {}]) {
-                    getOptReader.resetWarned()
-                    r.push(await collect((d) => call({ ...d, ...v })))
-                }
-                r.push(await collect((d) => call({ funLog: d.funLog, baseDelayMs: 1, maxDelayMs: 2 })))
-                assert.strict.deepEqual(r, [[u(fn, 'baseDelayMs'), u(fn, 'maxDelayMs')], [u(fn, 'baseDelayMs')], [], []])
+            for (let call of calls) {
+                getOptReader.resetWarned()
+                assert.strict.deepEqual(await collect((d) => call({ ...d, baseDelayMs: 1, maxDelayMs: 2 })), [])
             }
-            for (let method of ['fetch', 'auto']) {
-                let r = await collect((d) => fetchRSS(svr.url('/rss/feed.xml'), { ...o, ...d, method, baseDelayMs: 1, maxDelayMs: 2 }))
-                assert.strict.deepEqual(r, [])
-            }
+            getOptReader.resetWarned()
+            let r = await collect((d) => calls[0]({ ...d, baseDelayMs: 0, maxDelayMs: 'x' }))
+            assert.strict.deepEqual(r, [
+                w('fetchGuancha', 'baseDelayMs', KIND.timer, 'null'),
+                w('fetchGuancha', 'maxDelayMs', KIND.timer, 'null'),
+            ])
+            //超出計時器範圍亦同
+            getOptReader.resetWarned()
+            let rOver = await collect((d) => calls[0]({ ...d, baseDelayMs: 2147483648, maxDelayMs: 2147483648 }))
+            assert.strict.deepEqual(rOver, [
+                w('fetchGuancha', 'baseDelayMs', KIND.timer, 'null'),
+                w('fetchGuancha', 'maxDelayMs', KIND.timer, 'null'),
+            ])
         })
 
         it('fetchGuancha: timeout低於下限(0)時提示改用預設', async function() {

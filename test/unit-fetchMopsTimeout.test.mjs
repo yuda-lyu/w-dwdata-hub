@@ -390,4 +390,62 @@ describe('unit-fetchMops之時限、重試與關閉(不啟動瀏覽器)', functi
         assert.deepEqual(t.value.results.map((v) => [v.market, v.marketKind]), olds.map((v) => [v.name, v.marketKind]))
     })
 
+    //對應: README〈Options for fetchMops〉pageUrl、apiUrl帶帳密或查詢參數時之訊息規則
+    describe('pageUrl、apiUrl帶帳密或查詢參數時之訊息', function() {
+
+        let PW = 'Qw7xL2mn'
+        let TK = 'Zx81qLm7vR'
+        let leaks = (s) => [PW, TK].some((v) => String(s).includes(v))
+
+        it('導航失敗之reject不含帳密與查詢參數值, 保留名稱, 瀏覽器照常關閉', async function() {
+            for (let [pageUrl, apiUrl] of [
+                [`http://abc9z:${PW}@127.0.0.1:1/page`, 'http://127.0.0.1:1/api'],
+                [`http://127.0.0.1:1/page?k=${TK}`, 'http://127.0.0.1:1/api'],
+                [`http://127.0.0.1:1/page?k=${TK}`, `http://abc9z:${PW}@127.0.0.1:1/api`],
+            ]) {
+                let e = Object.assign(new Error(`page.goto: Timeout 60000ms exceeded.\nCall log:\n  - navigating to "${pageUrl}", waiting until "networkidle"\n`), { name: 'TimeoutError' })
+                let t = await run({ pageUrl, apiUrl, maxRetries: 1, useShowLog: true }, { goto: () => Promise.reject(e) })
+                assert.equal(t.error.name, 'TimeoutError')
+                assert.ok(t.error.message.startsWith('page.goto: Timeout 60000ms exceeded.\nCall log:\n'), t.error.message)
+                assert.deepEqual([leaks(t.error.message), leaks(t.error.stack), t.lines.some(leaks), t.closed], [false, false, false, 1], t.error.message)
+            }
+        })
+
+        it('只有apiUrl帶憑證者, 附有該網址之reject亦遮罩', async function() {
+            let apiUrl = `http://127.0.0.1:1/api?k=${TK}`
+            let t = await run({ apiUrl, maxRetries: 0 }, { evaluate: () => Promise.reject(new Error(`page.evaluate: Target closed while requesting ${apiUrl}`)) })
+            assert.equal(t.error.message, 'page.evaluate: Target closed while requesting http://127.0.0.1:1/api***')
+        })
+
+        it('頁內查詢之錯誤文字於node端遮罩, 各市場別之error與data.error一致, 重試訊息亦不含', async function() {
+            for (let [apiUrl, head] of [
+                [`http://abc9z:${PW}@127.0.0.1:1/api`, 'TypeError: Request cannot be constructed from a URL that includes credentials: '],
+                [`http://127.0.0.1:99999/api?k=${TK}`, 'TypeError: Failed to parse URL from '],
+            ]) {
+                let t = await run({ apiUrl, maxRetries: 1, useShowLog: true })
+                assert.equal(t.error, null)
+                assert.deepEqual(t.value.results.map((v) => [v.error.startsWith(head), leaks(v.error), v.data.error === v.error]), Array(nMarket).fill([true, false, true]), t.value.results[0].error)
+                assert.equal(t.value.hasError, true)
+                assert.ok(t.lines.some((v) => v.startsWith(`[${MARKET_KINDS[0].name}][Retry 1/1] ${head}`)), t.lines.join('\n'))
+                assert.ok(!t.lines.some(leaks), t.lines.join('\n'))
+            }
+        })
+
+        it('站方訊息回顯查詢參數值者, error遮罩, 站方之JSON內容與data.raw照原樣', async function() {
+            let apiUrl = `http://127.0.0.1:1/api?k=${TK}`
+            let json = { code: 500, message: `bad ${TK}` }
+            let t = await run({ apiUrl, maxRetries: 0 }, { evaluate: async () => ({ error: `MOPS code 500: bad ${TK}`, json, raw: JSON.stringify(json), retryable: false }) })
+            assert.deepEqual([t.value.results[0].error, t.value.results[0].data], ['MOPS code 500: bad ***', json])
+            let t2 = await run({ apiUrl, maxRetries: 0 }, { evaluate: async () => ({ error: 'Parse Error', raw: `no ${TK}`, retryable: false }) })
+            assert.deepEqual(t2.value.results[0].data, { error: 'Parse Error', raw: `no ${TK}`, retryable: false })
+        })
+
+        it('兩網址皆不帶帳密與查詢參數者, 錯誤文字原樣(含形如憑證之內容)', async function() {
+            let error = 'MOPS code 500: token=abc123def http://u:p4ssw0rd@host.example/a'
+            let t = await run({ pageUrl: 'http://127.0.0.1:1/page#/web/t146sb10', maxRetries: 0 }, { evaluate: async () => ({ error, retryable: false }) })
+            assert.deepEqual(t.value.results.map((v) => v.error), Array(nMarket).fill(error))
+        })
+
+    })
+
 })

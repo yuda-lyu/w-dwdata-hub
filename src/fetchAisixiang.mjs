@@ -3,6 +3,7 @@ import isestr from 'wsemi/src/isestr.mjs'
 import ispint from 'wsemi/src/ispint.mjs'
 import delay from 'wsemi/src/delay.mjs'
 import genClockTZ from 'wsemi/src/genClockTZ.mjs'
+import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
 import fetchWithRetry from './fetchWithRetry.mjs'
 import getOptFetch from './getOptFetch.mjs'
@@ -111,7 +112,7 @@ function buildErrorResult(mode, info, err) {
         fetched_at: new Date().toISOString(),
         ...(isestr(reason) && { reason }),
         ...(ispint(statusCode) && { statusCode }),
-        error: get(err, 'message') || 'fetch failed',
+        error: getErrorMessage(err) || 'fetch failed',
     }
 }
 

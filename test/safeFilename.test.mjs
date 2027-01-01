@@ -49,9 +49,9 @@ describe('safeFilename', function() {
     })
 
     it('截斷處為表情符號時不留下孤立之代理碼元', function() {
-        //表情符號佔2個碼元, 併入即為201個, 故整個捨去
+        //上限以碼位計: 第200個碼位恰為表情符號者整個保留, 其後捨去
         let r = safeFilename('a'.repeat(199) + '\u{1F600}'.repeat(5))
-        let rr = 'a'.repeat(199)
+        let rr = 'a'.repeat(199) + '\u{1F600}'
         assert.strict.deepEqual(r, rr)
         assert.ok(r.isWellFormed())
     })
@@ -59,7 +59,7 @@ describe('safeFilename', function() {
     //size, 取碼位數、UTF-16碼元數與UTF-8位元組數
     let size = (s) => [Array.from(s).length, s.length, Buffer.byteLength(s, 'utf8')]
 
-    it('同時不超過200個碼位、200個UTF-16碼元與240個UTF-8位元組, 恰為上限者不截斷', function() {
+    it('同時不超過200個碼位與240個UTF-8位元組, 恰為上限者不截斷', function() {
         let vs = [
             'a'.repeat(200), 'a'.repeat(201),
             '字'.repeat(80), '字'.repeat(81), '字'.repeat(300),
@@ -75,6 +75,13 @@ describe('safeFilename', function() {
         ]
         assert.strict.deepEqual(r, rr)
         assert.strict.deepEqual(safeFilename(vs[2]), vs[2])
+    })
+
+    it('上限不以UTF-16碼元計: 碼元超過200而碼位與位元組未超過者不截斷', function() {
+        //180個ascii字加15個表情符號: 195個碼位、210個碼元、240個位元組
+        let v = 'a'.repeat(180) + '\u{1F600}'.repeat(15)
+        assert.strict.deepEqual(size(v), [195, 210, 240])
+        assert.strict.deepEqual(safeFilename(v), v)
     })
 
     it('截斷以使用者所見之一個字為單位, 不切開組合字元與表情序列', function() {
@@ -124,7 +131,7 @@ describe('safeFilename', function() {
         assert.strict.deepEqual(r, rr)
     })
 
-    it('隨機字串(含代理字元對、組合字元、點與空格)之結果皆符合三個上限且可再次套用而不變', function() {
+    it('隨機字串(含代理字元對、組合字元、點與空格)之結果皆符合兩個上限且可再次套用而不變', function() {
         let units = ['a', '字', '\u{1F600}', 'e\u0301', '.', ' ', '/', 'é', '\u{1F468}\u200D\u{1F469}', '\n']
         let seed = 7
         let rnd = () => {
@@ -136,8 +143,8 @@ describe('safeFilename', function() {
             let n = 1 + Math.floor(rnd() * 260)
             let s = Array.from({ length: n }, () => units[Math.floor(rnd() * units.length)]).join('')
             let t = safeFilename(s)
-            let [cps, us, bs] = size(t)
-            if (cps > 200 || us > 200 || bs > 240 || t === '' || /[. ]$/.test(t) || !t.isWellFormed() || safeFilename(t) !== t) {
+            let [cps, , bs] = size(t)
+            if (cps > 200 || bs > 240 || t === '' || /[. ]$/.test(t) || !t.isWellFormed() || safeFilename(t) !== t) {
                 bads.push(JSON.stringify(s))
             }
         }

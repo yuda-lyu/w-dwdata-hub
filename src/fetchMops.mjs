@@ -6,7 +6,8 @@ import isestr from 'wsemi/src/isestr.mjs'
 import pmRetry from 'wsemi/src/pmRetry.mjs'
 import pmTimeout from 'wsemi/src/pmTimeout.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
-import { maskUrlInText } from './maskUrl.mjs'
+import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
+import { maskUrlInText, maskErrByUrl, maskTextByUrl } from './maskUrl.mjs'
 
 
 //公開資訊觀測站重大訊息頁與其查詢API
@@ -118,7 +119,7 @@ async function launchBrowser(cfg) {
     if (cfg.useShowLog) {
         funLog = (label, info, detail) => {
             if (label === 'launch-error') {
-                console.warn(`[browser.launch] ${info.code}: ${detail && detail.message}`)
+                console.warn(`[browser.launch] ${info.code}: ${getErrorMessage(detail) || '瀏覽器啟動失敗'}`)
             }
         }
     }
@@ -239,7 +240,9 @@ async function fetchTargetWithRetry(page, target, cfg) {
 
     let query = async () => {
         try {
-            return await pmTimeout(page.evaluate(queryInPage, { ...target, timeout: cfg.timeout }), guardMs)
+            let r = await pmTimeout(page.evaluate(queryInPage, { ...target, timeout: cfg.timeout }), guardMs)
+            //頁面內之錯誤訊息可能附上所請求之網址, 於node端遮罩(遮罩程式不送進頁面)
+            return r.error ? { ...r, error: cfg.maskText(r.error) } : r
         }
         catch (err) {
             if (get(err, 'code') === 'TIMEOUT') {
@@ -269,6 +272,7 @@ async function fetchTargetWithRetry(page, target, cfg) {
  * 經w-playwright啟動本機Chrome(channel為'chrome', 須已安裝Google Chrome, 可由環境變數CHROME_PATH指定執行檔)開啟MOPS重大訊息頁,
  * 再於頁面context內逐一查詢上市、上櫃、興櫃與公開發行之今日重大訊息;
  * 單一市場別失敗時記錄於該筆之error並續抓其餘市場別, 由hasError告知是否有失敗;
+ * pageUrl或apiUrl帶帳密或查詢參數者, reject之錯誤物件與各筆之error不含其帳密與查詢參數值(data.raw與站方回傳之JSON內容照原樣);
  * 啟動瀏覽器一律加入w-playwright之守門參數(停用Chromium功能AutofillAiWalletPrivatePasses), 避免Windows上每啟動一次Chrome即替目前使用者記一次錯誤密碼而鎖定帳號
  *
  * @param {Object} [opt={}] 輸入設定物件，預設{}
@@ -319,6 +323,11 @@ async function fetchMops(opt = {}) {
     //useShowLog
     let useShowLog = rd('useShowLog', true, isbol, 'a boolean', 'true')
 
+    //urlsSecret, 含帳密(@)或查詢參數(?)之網址: 頁面與瀏覽器之錯誤訊息會附上所請求之網址, 交給呼叫端前須遮罩;
+    //兩網址皆不含者(含預設網址)訊息原樣
+    let urlsSecret = [pageUrl, apiUrl].filter((u) => /[@?]/.test(u))
+    let hasSecret = urlsSecret.length > 0
+
     //cfg
     let cfg = {
         maxRetries,
@@ -326,6 +335,7 @@ async function fetchMops(opt = {}) {
         baseDelayMs,
         maxDelayMs,
         useShowLog,
+        maskText: (s) => (hasSecret ? maskTextByUrl(s, urlsSecret) : s),
     }
 
     //targets
@@ -404,6 +414,10 @@ async function fetchMops(opt = {}) {
 
         return { results, hasError }
 
+    }
+    catch (err) {
+        //導航等失敗之訊息與呼叫紀錄附有所請求之網址
+        throw hasSecret ? maskErrByUrl(err, urlsSecret) : err
     }
     finally {
         //關閉失敗或逾時不取代已取得之結果, 亦不取代原錯誤

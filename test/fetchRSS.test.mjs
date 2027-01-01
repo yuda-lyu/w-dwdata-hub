@@ -5,6 +5,7 @@ import serverForTest from './tools/serverForTest.mjs'
 import serveWith from './tools/serveWith.mjs'
 import encodeBig5 from './tools/encodeBig5.mjs'
 import captureLogs from './tools/captureLogs.mjs'
+import offlineFetch from './tools/offlineFetch.mjs'
 
 
 describe('fetchRSS', function() {
@@ -22,9 +23,11 @@ describe('fetchRSS', function() {
     })
 
     it('非http與https網址拋錯', async function() {
+        //後三者URL可解析為http, 但不以http://或https://開頭, 同樣於入口拒絕
+        let urls = [null, undefined, '', 123, 'abc', 'ftp://a.com/feed.xml', 'http:127.0.0.1:1/feed.xml', 'https:/127.0.0.1:1/feed.xml', ' http://127.0.0.1:1/feed.xml']
         let r = []
-        for (let url of [null, undefined, '', 123, 'abc', 'ftp://a.com/feed.xml']) {
-            await fetchRSS(url)
+        for (let url of urls) {
+            await fetchRSS(url, { maxRetries: 0, useShowLog: false })
                 .then(() => {
                     r.push('resolved')
                 })
@@ -32,15 +35,41 @@ describe('fetchRSS', function() {
                     r.push(err.message)
                 })
         }
-        let rr = [
-            'invalid rssUrl: must be a valid http or https url',
-            'invalid rssUrl: must be a valid http or https url',
-            'invalid rssUrl: must be a valid http or https url',
-            'invalid rssUrl: must be a valid http or https url',
-            'invalid rssUrl: must be a valid http or https url',
-            'invalid rssUrl: must be a valid http or https url',
-        ]
+        let rr = urls.map(() => 'invalid rssUrl: must be a valid http or https url')
         assert.strict.deepEqual(r, rr)
+    })
+
+    it('http(s)開頭但無法解析之網址於入口拒絕, 各抓取方式皆不送出請求', async function() {
+        let urls = ['http://', 'http://a b', 'http://a.com:99999', 'https://?x', 'http://[bad/feed']
+        let of = offlineFetch()
+        let r = []
+        try {
+            for (let method of ['fetch', 'curl', 'auto']) {
+                for (let url of urls) {
+                    await fetchRSS(url, { method, maxRetries: 0, useShowLog: false })
+                        .then(() => {
+                            r.push('resolved')
+                        })
+                        .catch((err) => {
+                            r.push(err.message)
+                        })
+                }
+            }
+        }
+        finally {
+            of.restore()
+        }
+        let rr = Array.from({ length: 15 }, () => 'invalid rssUrl: must be a valid http or https url')
+        assert.strict.deepEqual([r, of.urls], [rr, []])
+    })
+
+    it('可解析之網址照常抓取: 大寫協定名與尾端空白', async function() {
+        let base = svr.url('/rss/feed.xml')
+        let r = []
+        for (let url of [base.replace('http://', 'HTTP://'), `${base} `]) {
+            r.push((await fetchRSS(url, { useShowLog: false, maxRetries: 0 })).length)
+        }
+        assert.strict.deepEqual(r, [2, 2])
     })
 
     it('解析RSS並轉為統一格式, from優先取creator否則退回訂閱源標題', async function() {
@@ -296,6 +325,11 @@ describe('fetchRSS', function() {
             assert.strict.deepEqual([t2.error, t2.lines], [null, [msg]])
             let t3 = await captureLogs(() => get(body, '', { debug: true, funLog: () => Promise.reject(new Error('log-y')) }))
             assert.strict.deepEqual([t3.error, t3.unhandled], [null, []])
+            //已撤銷之代理函數: 呼叫即拋錯, 不影響結果
+            let revoked = Proxy.revocable(() => {}, {})
+            revoked.revoke()
+            let t4 = await captureLogs(() => get(body, '', { debug: true, funLog: revoked.proxy }))
+            assert.strict.deepEqual([t4.error, t4.value[0], t4.unhandled], [null, [['標題', '標題']], []])
         })
 
         it('method為auto而退回fetch者亦依編碼解碼', async function() {
@@ -305,6 +339,69 @@ describe('fetchRSS', function() {
             let [t] = await get(body, 'text/xml; charset=gbk', { method: 'auto' })
             assert.strict.deepEqual(t.map((v) => v[0]), ['中文'])
         })
+
+    })
+
+    //對應: README〈Options for fetchRSS〉method為curl
+    describe('method為curl之重試與編碼', function() {
+
+        //waitsOf, 取出curl抓取層之重試訊息所載等待毫秒
+        let waitsOf = (lines) => lines.map((v) => /等 (\d+)ms 後重試/.exec(v)).filter(Boolean).map((m) => Number(m[1]))
+
+        //serve, 以固定回應起一本機服務, fn(url, 請求數之取得函數)完成後關閉
+        let serve = async (status, body, contentType, fn) => {
+            let sv = await serveWith((req, res) => {
+                res.writeHead(status, contentType ? { 'Content-Type': contentType } : {})
+                res.end(body)
+            })
+            try {
+                return await fn(sv.url('/feed.xml'), () => sv.paths.length)
+            }
+            finally {
+                await sv.close()
+            }
+        }
+
+        it('baseDelayMs與maxDelayMs用於curl模式之線性退避, debug不再提示該二鍵', async function() {
+            await serve(503, 'x'.repeat(200), 'text/plain', async (url, count) => {
+                let t = await captureLogs(() => fetchRSS(url, { method: 'curl', maxRetries: 2, baseDelayMs: 10, maxDelayMs: 15, debug: true }))
+                assert.strict.ok(t.error !== null)
+                assert.strict.deepEqual([count(), waitsOf(t.lines)], [3, [10, 15]])
+                assert.strict.deepEqual(t.lines.filter((v) => v.includes('DelayMs')), [])
+            })
+        })
+
+        it('curl模式不因retryStatus重試404, fetch模式則重試, auto模式先curl一次再以fetch重試', async function() {
+            let r = []
+            for (let method of ['curl', 'fetch', 'auto']) {
+                await serve(404, 'x'.repeat(200), 'text/plain', async (url, count) => {
+                    let t = await captureLogs(() => fetchRSS(url, { method, maxRetries: 2, baseDelayMs: 10, maxDelayMs: 10, useShowLog: false }))
+                    r.push([t.error.statusCode, count()])
+                })
+            }
+            assert.strict.deepEqual(r, [[404, 1], [404, 3], [404, 4]])
+        })
+
+        //[說明, XML宣告, Content-Type, 標題位元組]
+        let filler = Buffer.from(`<description>${'x'.repeat(200)}</description>`)
+        let feed = (label, title) => Buffer.concat([
+            Buffer.from(`<?xml version="1.0" encoding="${label}"?><rss version="2.0"><channel><title>`, 'latin1'), title,
+            Buffer.from('</title><item><title>'), title, Buffer.from('</title><link>http://a.example/1</link>'), filler,
+            Buffer.from('</item></channel></rss>'),
+        ])
+        let cases = [
+            ['Big5之訂閱源(標頭與宣告皆標示)經curl模式解碼', feed('Big5', encodeBig5('標題')), 'text/xml; charset=big5', '標題'],
+            ['GBK之訂閱源(只有XML宣告)經curl模式解碼', feed('GBK', Buffer.from([0xD6, 0xD0, 0xCE, 0xC4])), 'application/xml', '中文'],
+        ]
+
+        for (let [title, body, contentType, rr] of cases) {
+            it(title, async function() {
+                await serve(200, body, contentType, async (url, count) => {
+                    let t = await fetchRSS(url, { method: 'curl', maxRetries: 0, useShowLog: false })
+                    assert.strict.deepEqual([t.map((v) => [v.title, v.from]), count()], [[[rr, rr]], 1])
+                })
+            })
+        }
 
     })
 

@@ -114,6 +114,45 @@ describe('unit-fetchWithRetry之headers與retryStatus', function() {
         assert.deepEqual(r, ['json', 'text', 'arrayBuffer', 'json', 'json', 'json', 'json', 'json', 'json'])
     })
 
+    //decode為內部呼叫端給之回應解碼函數(fetchRSS用); 非函數者視為未給, 函數之失敗即本次抓取之失敗
+    it('decode之非同步失敗與同步拋錯使呼叫以該錯誤reject, 非函數者(含已撤銷之代理物件)視為未給, 皆無未處理之拒絕', async function() {
+        let revoked = (target) => {
+            let r = Proxy.revocable(target, {})
+            r.revoke()
+            return r.proxy
+        }
+        let opt = { ...base, responseType: 'text' }
+        let e = new Error('decode-x')
+        for (let decode of [async () => {
+            throw e
+        }, () => {
+            throw e
+        }]) {
+            let t = await captureLogs(() => fetchWithRetry(svr.url('/'), { ...opt, decode }))
+            assert.deepEqual([t.error === e, t.unhandled], [true, []])
+        }
+        let t = await captureLogs(() => fetchWithRetry(svr.url('/'), { ...opt, decode: revoked(() => {}) }))
+        assert.ok(t.error instanceof TypeError)
+        assert.deepEqual(t.unhandled, [])
+        let raw = await fetchWithRetry(svr.url('/'), opt)
+        for (let decode of [null, 'x', {}, revoked({})]) {
+            let t2 = await captureLogs(() => fetchWithRetry(svr.url('/'), { ...opt, decode }))
+            assert.deepEqual([t2.error, t2.value, t2.unhandled], [null, raw, []])
+        }
+    })
+
+    //交出前之遮罩只換掉本次網址帶入之憑證: 不含憑證之錯誤原樣交回, 其自帶之url欄不得被改寫
+    it('decode拋出自帶url欄而不含本次網址憑證之錯誤, reject同一物件且url欄不變', async function() {
+        let own = 'http://own.example/z?keep=1'
+        for (let v of [Object.assign(new Error('boom'), { url: own }), { url: own }]) {
+            let decode = () => {
+                throw v
+            }
+            let t = await captureLogs(() => fetchWithRetry(`${svr.url('/')}?zq=Vh7Qm2LpX9`, { ...base, responseType: 'text', decode }))
+            assert.deepEqual([t.error === v, v.url], [true, own])
+        }
+    })
+
     it('重試訊息內之網址遮罩', async function() {
         let of = globalThis.fetch
         globalThis.fetch = async () => {
@@ -123,7 +162,8 @@ describe('unit-fetchWithRetry之headers與retryStatus', function() {
         }
         try {
             let t = await captureLogs(() => fetchWithRetry('http://127.0.0.1:1/', { ...base, maxRetries: 1, baseDelayMs: 1, maxDelayMs: 1, useShowLog: true, label: 'x' }))
-            assert.equal(t.error.message, 'boom http://u:p@host.example/a?k=1')
+            //錯誤訊息內任何網址之帳密段一律遮蔽; 查詢參數值只遮本次請求網址所帶者
+            assert.equal(t.error.message, 'boom http://***@host.example/a?k=1')
             assert.deepEqual(t.lines, ['[x][Retry 1/1] boom http://*** — 等待 0.001s 後重試...'])
         }
         finally {

@@ -30,6 +30,12 @@ describe('標籤可帶屬性或空白', function() {
         assert.equal(extractTitle('<head></head>'), null)
     })
 
+    it('extractTitle: 略過註解、script、style與svg內之title; 標題為空者回null', function() {
+        let fakes = ['<!-- <title>假</title> -->', '<script>var s = "<title>假</title>"</script>', '<style>/* <title>假</title> */</style>', '<svg><title>假</title></svg>']
+        assert.deepEqual(fakes.map((s) => extractTitle(`<head>${s}<title>真</title></head>`)), ['真', '真', '真', '真'])
+        assert.deepEqual(['<title></title>', '<title> \n </title>'].map((s) => extractTitle(s)), [null, null])
+    })
+
     it('fetchAisixiang.fetchAuthorArticles: h3帶屬性時文章仍歸於其分類', async function() {
         let base = null
         for (let attr of ['', ...attrs]) {

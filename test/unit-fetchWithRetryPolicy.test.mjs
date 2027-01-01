@@ -1,5 +1,5 @@
 import assert from 'assert'
-import fetchWithRetry from '../src/fetchWithRetry.mjs'
+import fetchWithRetry, { isRetryableError } from '../src/fetchWithRetry.mjs'
 import serverForTest from './tools/serverForTest.mjs'
 import offlineFetch from './tools/offlineFetch.mjs'
 import spyTimers from './tools/spyTimers.mjs'
@@ -114,6 +114,98 @@ describe('unit-fetchWithRetry重試政策', function() {
         }
         let r = [of.urls.length, e.cause.code]
         let rr = [3, 'ECONNREFUSED']
+        assert.strict.deepEqual(r, rr)
+    })
+
+    it('isRetryableError: 依HTTP狀態碼、cause與本身之代碼、逾時名稱、undici代碼判定, cause之代碼優先', function() {
+        let netCodes = ['ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND', 'ECONNREFUSED', 'ECONNABORTED', 'EAI_AGAIN', 'EPIPE']
+        let undiciCodes = ['UND_ERR_SOCKET', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'UND_ERR_CONNECT_TIMEOUT']
+        let withCode = (code, cause) => Object.assign(new Error('x'), { code }, cause !== undefined && { cause })
+        let fetchFailed = (code) => new TypeError('fetch failed', { cause: withCode(code) })
+        let named = (name) => Object.assign(new Error('x'), { name })
+        let http = (statusCode) => Object.assign(new Error('x'), { statusCode })
+        let cases = [
+            ...netCodes.map((c) => [fetchFailed(c), true]),
+            ...netCodes.map((c) => [withCode(c), true]),
+            ...undiciCodes.map((c) => [fetchFailed(c), true]),
+            [new Error('UND_ERR_BODY_TIMEOUT happened'), true],
+            [named('AbortError'), true],
+            [named('TimeoutError'), true],
+            [new DOMException('t', 'TimeoutError'), true],
+            [withCode('ENOENT', withCode('ECONNRESET')), true], //cause之代碼優先於本身之代碼
+            [withCode('ECONNRESET', withCode('ENOENT')), false],
+            [withCode('ECONNRESET', new Error('no code')), true], //cause無代碼者看本身之代碼
+            [fetchFailed('ENOENT'), false],
+            [fetchFailed('HPE_INVALID_CONSTANT'), false],
+            [withCode('EACCES'), false],
+            [new Error('plain'), false],
+            [http(500), true],
+            [http(503), true],
+            [http(429), true],
+            [http(403), true], //retryStatus指定者
+            [http(404), false],
+            ['ECONNRESET', false],
+            [null, false],
+            [undefined, false],
+        ]
+        let r = cases.map(([e], i) => [i, isRetryableError(e, [403])])
+        let rr = cases.map(([, v], i) => [i, v])
+        assert.strict.deepEqual(r, rr)
+    })
+
+    //throwing, 讀取指定屬性即拋錯之錯誤值
+    let throwing = (...keys) => {
+        let e = new Error('x')
+        for (let k of keys) {
+            Object.defineProperty(e, k, {
+                get() {
+                    throw new Error(`boom-${k}`)
+                },
+            })
+        }
+        return e
+    }
+
+    it('isRetryableError: 屬性讀取即拋錯與已撤銷之Proxy皆不拋錯, 其餘可讀之資訊照常判定', function() {
+        let revoked = Proxy.revocable({}, {})
+        revoked.revoke()
+        let timeout = throwing('code', 'cause')
+        timeout.name = 'TimeoutError'
+        let byOwnCode = throwing('cause')
+        byOwnCode.code = 'ECONNRESET'
+        let byCause = throwing('code')
+        byCause.cause = Object.assign(new Error('c'), { code: 'EPIPE' })
+        let cases = [
+            [throwing('code'), false],
+            [throwing('cause'), false],
+            [throwing('code', 'cause', 'name', 'message', 'statusCode'), false],
+            [revoked.proxy, false],
+            [new Error('x', { cause: revoked.proxy }), false],
+            [new Error('x', { cause: throwing('code') }), false],
+            [timeout, true],
+            [byOwnCode, true],
+            [byCause, true],
+        ]
+        let r = cases.map(([e], i) => [i, isRetryableError(e, [])])
+        let rr = cases.map(([, v], i) => [i, v])
+        assert.strict.deepEqual(r, rr)
+    })
+
+    it('opt.decode所拋之值屬性讀取即拋錯者, reject該值之遮罩副本, 不以讀取之錯誤取代', async function() {
+        let thrown = throwing('code', 'cause')
+        let t = await run('/status/200', {
+            maxRetries: 3,
+            baseDelayMs: 10,
+            maxDelayMs: 10,
+            useShowLog: false,
+            responseType: 'text',
+            decode: () => {
+                throw thrown
+            },
+        })
+        //自有存取器屬性無法檢查是否含憑證, 交出者為遮罩副本: 訊息不變, 讀取即拋錯之欄改為固定字樣
+        let r = [t.error.message, t.error.code, t.error.cause, t.n, t.waits]
+        let rr = ['x', '[Getter/Setter]', '[Getter/Setter]', 1, []]
         assert.strict.deepEqual(r, rr)
     })
 

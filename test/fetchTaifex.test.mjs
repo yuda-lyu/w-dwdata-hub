@@ -96,4 +96,26 @@ describe('fetchTaifex', function() {
         assert.strict.deepEqual(r, rr)
     })
 
+    it('errors之文字取自失敗值可取得之訊息, 取不到者為固定字樣', async function() {
+        let of = globalThis.fetch
+        let r = []
+        try {
+            for (let v of [new Error(''), null, 'boom', { code: 1 }, new Error('', { cause: new Error('socket hang up') })]) {
+                globalThis.fetch = async () => {
+                    throw v
+                }
+                await fetchTaifex('20260807', { ...optFast, maxRetries: 0 })
+                    .catch((err) => {
+                        r.push(err.errors)
+                    })
+            }
+        }
+        finally {
+            globalThis.fetch = of
+        }
+        let rr = ['fetch failed', 'fetch failed', 'boom', '{"code":1}', 'socket hang up']
+            .map((s) => [`台指期行情: ${s}`, `三大法人: ${s}`, `Put/Call Ratio: ${s}`])
+        assert.strict.deepEqual(r, rr)
+    })
+
 })

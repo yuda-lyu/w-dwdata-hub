@@ -7,7 +7,8 @@ import isfun from 'wsemi/src/isfun.mjs'
 import isobj from 'wsemi/src/isobj.mjs'
 import ispint from 'wsemi/src/ispint.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
-import { maskUrlInText } from './maskUrl.mjs'
+import getDiagBriefErr from 'wsemi/src/getDiagBriefErr.mjs'
+import { maskUrlInText, toErrUrl, maskErrByUrl } from './maskUrl.mjs'
 import pmRetry from 'wsemi/src/pmRetry.mjs'
 
 
@@ -37,11 +38,25 @@ let NETWORK_ERROR_CODES = ['ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND', 'ECONNREFUSED
 let isStatusCode = (v) => iseint(v) && (!isstr(v) || /^\d+$/.test(v))
 
 
+//readSafe, 讀取錯誤值之屬性, 讀取即拋錯者(會拋錯之getter、已撤銷之Proxy)視為無
+//  錯誤值可為使用端回呼(opt.decode)所拋之任意值, 重試之判定不可因讀取而拋錯
+let readSafe = (v, k) => {
+    try {
+        return get(v, k, null)
+    }
+    catch (errRead) {
+        return null
+    }
+}
+
+
 /**
  * 判斷錯誤是否值得重試
  *
  * 有statusCode(即HTTP層錯誤)時, 5xx與429視為暫時性, 其餘由retryStatus指定;
- * 無statusCode(即網路層錯誤)時, 由錯誤碼、AbortError與undici暫時性錯誤判斷
+ * 無statusCode(即網路層錯誤)時, 由錯誤碼、AbortError與undici暫時性錯誤判斷;
+ * 錯誤碼以wsemi之getDiagBriefErr取得: 只收系統錯誤名與Node、undici代碼之自有資料屬性code, cause之代碼優先;
+ * 任何輸入皆不拋錯
  *
  * @param {Error} err 輸入錯誤物件
  * @param {Array} retryStatus 輸入額外視為可重試之HTTP狀態碼陣列
@@ -50,25 +65,26 @@ let isStatusCode = (v) => iseint(v) && (!isstr(v) || /^\d+$/.test(v))
 function isRetryableError(err, retryStatus) {
 
     //statusCode, 由fetchOnce於HTTP非2xx時掛入
-    let statusCode = get(err, 'statusCode', null)
+    let statusCode = readSafe(err, 'statusCode')
     if (ispint(statusCode)) {
         return statusCode >= 500 || statusCode === 429 || retryStatus.includes(statusCode)
     }
 
-    //code, undici把底層錯誤掛在err.cause
-    let code = get(err, 'cause.code', null) || get(err, 'code', null)
-    if (isestr(code) && NETWORK_ERROR_CODES.includes(code)) {
+    //code, undici把底層錯誤掛在err.cause, cause無可辨認之代碼者看本身之code
+    let codeCause = getDiagBriefErr(readSafe(err, 'cause')).errCode
+    let code = codeCause || getDiagBriefErr(err).errCode
+    if (NETWORK_ERROR_CODES.includes(code)) {
         return true
     }
 
     //AbortController觸發之逾時
-    let name = get(err, 'name', '')
+    let name = readSafe(err, 'name')
     if (name === 'AbortError' || name === 'TimeoutError') {
         return true
     }
 
-    //undici之socket與逾時類暫時性錯誤
-    let ms = String(get(err, 'cause.code', '') || get(err, 'message', ''))
+    //undici之socket與逾時類暫時性錯誤, cause無代碼者看訊息
+    let ms = String(codeCause || readSafe(err, 'message') || '')
     if (/UND_ERR_(SOCKET|HEADERS_TIMEOUT|BODY_TIMEOUT|CONNECT_TIMEOUT)/.test(ms)) {
         return true
     }
@@ -117,7 +133,7 @@ async function fetchOnce(url, cfg) {
 
             let err = new Error(`HTTP ${res.status} ${res.statusText}`.trim())
             err.statusCode = res.status
-            err.url = url
+            err.url = toErrUrl(url)
             throw err
         }
 
@@ -164,6 +180,7 @@ async function fetchOnce(url, cfg) {
  * HTTP 5xx與429及網路層錯誤(含逾時)會自動重試，採線性退避baseDelayMs*attempt並以maxDelayMs為上限(以wsemi pmRetry執行)；
  * HTTP 4xx(429除外)預設不重試，可由opt.retryStatus指定額外可重試狀態碼(如403、404)；
  * responseType為'json'時先取原始文字再自行JSON.parse，令維護頁面能產生可讀錯誤訊息；
+ * reject之錯誤物件不含url之帳密與查詢參數值(message、stack、cause皆同)，HTTP錯誤之url欄只含來源與路徑；
  * opt須為一般物件且只讀自有屬性，未給或無效之鍵取預設值
  *
  * @param {String} url 輸入待抓取網址字串
@@ -253,7 +270,7 @@ async function fetchWithRetry(url, opt = {}) {
     //cfg
     let cfg = { method, headers, body, responseType, encoding, decode, timeout }
 
-    //pmRetry, 僅可重試之錯誤才重試, 最後一次之錯誤原樣reject
+    //pmRetry, 僅可重試之錯誤才重試, 最後一次之錯誤移除網址帶入之憑證後reject(重試與否依原錯誤判定)
     return pmRetry(() => fetchOnce(url, cfg), {
         maxAttempts: maxRetries + 1,
         delayMs: (n) => Math.min(baseDelayMs * n, maxDelayMs), //線性退避
@@ -264,6 +281,9 @@ async function fetchWithRetry(url, opt = {}) {
             }
         },
     })
+        .catch((err) => {
+            throw maskErrByUrl(err, url)
+        })
 }
 
 

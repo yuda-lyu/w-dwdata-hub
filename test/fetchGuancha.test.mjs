@@ -15,6 +15,8 @@ import fetchGuancha, {
     fetchArticle
 } from '../src/fetchGuancha.mjs'
 import serverForTest from './tools/serverForTest.mjs'
+import serveWith from './tools/serveWith.mjs'
+import captureLogs from './tools/captureLogs.mjs'
 import withHostClock from './tools/withHostClock.mjs'
 import { guanchaHomeHtml, guanchaListPage1Html } from './tools/fixtures.mjs'
 
@@ -242,6 +244,23 @@ describe('fetchGuancha', function() {
             'invalid opt.url: must be a non-empty string',
         ]
         assert.strict.deepEqual(r, rr)
+    })
+
+    //對應: README〈Common options〉baseDelayMs、maxDelayMs, 經curl抓取者之線性退避
+    it('baseDelayMs與maxDelayMs用於抓取之重試退避, debug不再提示該二鍵', async function() {
+        let sv = await serveWith((req, res) => {
+            res.writeHead(503)
+            res.end('x'.repeat(200))
+        })
+        try {
+            let t = await captureLogs(() => fetchAuthorsList({ baseUrl: sv.url(''), maxRetries: 2, baseDelayMs: 10, maxDelayMs: 15, pageDelayMs: 0, debug: true }))
+            let waits = t.lines.map((v) => /等 (\d+)ms 後重試/.exec(v)).filter(Boolean).map((m) => Number(m[1]))
+            assert.strict.deepEqual([t.value.status, sv.paths.length, waits], ['error', 3, [10, 15]])
+            assert.strict.deepEqual(t.lines.filter((v) => v.includes('DelayMs')), [])
+        }
+        finally {
+            await sv.close()
+        }
     })
 
 })

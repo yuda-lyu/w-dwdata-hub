@@ -1,17 +1,19 @@
 import Parser from 'rss-parser'
 import fetchWebByCurl from 'w-fetch-web/src/fetchWebByCurl.mjs'
+import isValidUrl from 'w-fetch-web/src/isValidUrl.mjs'
 import get from 'lodash-es/get.js'
 import isbol from 'wsemi/src/isbol.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import isearr from 'wsemi/src/isearr.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
+import pm2resolve from 'wsemi/src/pm2resolve.mjs'
 import fetchWithRetry from './fetchWithRetry.mjs'
 import getOptFetch from './getOptFetch.mjs'
 import toDatetimeUTC8 from './toDatetimeUTC8.mjs'
 import stripHtml from './stripHtml.mjs'
 import toOneLine from './toOneLine.mjs'
 import decodeXml from './decodeXml.mjs'
-import warnUnusedDelay from './warnUnusedDelay.mjs'
+import { toErrUrl } from './maskUrl.mjs'
 
 
 //警告訊息之前綴
@@ -39,22 +41,17 @@ let DFLT = {
  */
 function warnUnknownCharset(funLog) {
     let msg = `[${TAG}] unknown charset in response, using utf-8`
-    try {
-        let r = funLog === null ? console.warn(msg) : funLog(msg, { fn: TAG, reason: 'unknown', key: 'charset' })
-        Promise.resolve(r).catch(() => {})
-    }
-    catch (err) {
-        //忽略
-    }
+    //呼叫後不等結果: 同步拋錯與其後失敗一併攔下
+    pm2resolve(() => (funLog === null ? console.warn(msg) : funLog(msg, { fn: TAG, reason: 'unknown', key: 'charset' })))()
 }
 
 
 /**
  * 以curl取回XML
  *
- * 委派w-fetch-web之fetchWebByCurl, 失敗時拋出帶statusCode之錯誤(與fetchWithRetry之錯誤形狀一致, 供上層統一處理)。
- * 注意: fetchWebByCurl之參數名為timeoutMs(非timeout), 且其重試退避為內建之3至15秒線性,
- * 故opt之baseDelayMs、maxDelayMs與retryStatus於curl模式不生效
+ * 委派w-fetch-web之fetchWebByCurl, 失敗時拋出帶statusCode之錯誤(與fetchWithRetry之錯誤形狀一致, 供上層統一處理);
+ * 錯誤之url欄只含來源與路徑, 訊息內之網址帳密與查詢參數值由w-fetch-web遮除。
+ * fetchWebByCurl之逾時參數名為timeoutMs(非timeout); 其HTTP 4xx(429除外)不重試, 故retryStatus於curl模式不生效
  *
  * @param {String} rssUrl 輸入RSS網址字串
  * @param {Object} cfg 輸入已正規化之抓取設定物件
@@ -65,13 +62,15 @@ async function getXmlByCurl(rssUrl, cfg) {
     let r = await fetchWebByCurl(rssUrl, {
         timeoutMs: cfg.timeout,
         maxRetries: cfg.maxRetries,
+        baseDelayMs: cfg.baseDelayMs,
+        maxDelayMs: cfg.maxDelayMs,
         useShowLog: cfg.useShowLog,
     })
     if (r.status !== 'success') {
         let err = new Error(r.message || 'curl fetch failed')
         err.statusCode = r.httpCode
         err.reason = r.reason
-        err.url = rssUrl
+        err.url = toErrUrl(rssUrl)
         throw err
     }
 
@@ -122,20 +121,21 @@ async function getXml(rssUrl, method, cfg) {
  * 部分站台(如以TLS指紋阻擋非瀏覽器用戶端者)對node內建fetch回403、對curl回200,
  * 此時可指定opt.method為'curl'改走系統curl, 或'auto'先curl失敗再退回fetch;
  * curl模式下公開網址轉址至內網或保留位址者不取回, reject之錯誤物件其reason為'internal-address', 'auto'遇此亦不退回fetch(給定之網址本身在內網者不設限; 規則見w-fetch-web);
- * curl模式需系統PATH內有curl, 且重試退避由w-fetch-web內建(3至15秒線性),
- * opt之baseDelayMs、maxDelayMs與retryStatus於curl模式不生效, 極短之feed(小於100字元)會被curl模式判為empty-response;
+ * curl模式需系統PATH內有curl, 重試之線性退避同樣依opt之baseDelayMs、maxDelayMs,
+ * 惟HTTP 4xx(429除外)不重試, retryStatus(如404)於curl模式不生效, 極短之feed(小於100字元)會被curl模式判為empty-response;
  *
- * 編碼(fetch模式)依序取自BOM、HTTP標頭Content-Type之charset、XML宣告之encoding, 皆無或標籤無法辨認者為UTF-8;
- * curl模式一律以UTF-8解碼, 非UTF-8之訂閱源(如GBK、Big5)須用fetch模式
+ * 編碼依序取自BOM、HTTP標頭Content-Type之charset、XML宣告之encoding, 皆無或標籤無法辨認者為UTF-8;
+ * curl模式之編碼判定由w-fetch-web負責(順序同上, 另可依meta宣告), 如GBK、Big5之訂閱源兩種模式皆可;
+ * 抓取失敗之錯誤物件不含rssUrl之帳密與查詢參數值, 其url欄只含來源與路徑
  *
- * @param {String} rssUrl 輸入RSS網址字串，須為http或https
+ * @param {String} rssUrl 輸入RSS網址字串，須以http://或https://開頭且可解析，否則reject 'invalid rssUrl: must be a valid http or https url'
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {String} [opt.method='fetch'] 輸入抓取方式字串，可為'fetch'(node內建fetch)、'curl'(系統curl)、'auto'(curl優先失敗退回fetch)，預設'fetch'
  * @param {Boolean} [opt.withContent=false] 輸入是否於各項目附加content欄布林值，true時依content:encoded、content、summary、description之優先序取feed內嵌全文並去除HTML標籤與實體，預設false
  * @param {Integer} [opt.timeout=30000] 輸入單次請求逾時毫秒整數，預設30000
  * @param {Integer} [opt.maxRetries=5] 輸入最大重試次數整數，含初始共執行maxRetries+1次，預設5
- * @param {Integer} [opt.baseDelayMs=3000] 輸入重試之線性退避基礎毫秒整數(僅fetch模式生效)，預設3000
- * @param {Integer} [opt.maxDelayMs=15000] 輸入重試之線性退避上限毫秒整數(僅fetch模式生效)，預設15000
+ * @param {Integer} [opt.baseDelayMs=3000] 輸入重試之線性退避基礎毫秒整數，預設3000
+ * @param {Integer} [opt.maxDelayMs=15000] 輸入重試之線性退避上限毫秒整數，預設15000
  * @param {Boolean} [opt.useShowLog=true] 輸入是否顯示重試訊息布林值，預設true
  * @returns {Promise} 回傳Promise，resolve回傳項目物件陣列，各物件為{url,time,title,description,from}，withContent為true時另含content欄，網址無效或抓取失敗時reject回傳錯誤物件
  * @example
@@ -162,8 +162,8 @@ async function getXml(rssUrl, method, cfg) {
  */
 async function fetchRSS(rssUrl, opt = {}) {
 
-    //check
-    if (!isestr(rssUrl) || !/^https?:\/\//i.test(rssUrl)) {
+    //check, 須以http(s)://開頭且可解析(curl與fetch兩種抓取方式皆以WHATWG URL解析)
+    if (!isestr(rssUrl) || !/^https?:\/\//i.test(rssUrl) || !isValidUrl(rssUrl)) {
         throw new Error('invalid rssUrl: must be a valid http or https url')
     }
 
@@ -175,11 +175,6 @@ async function fetchRSS(rssUrl, opt = {}) {
 
     //withContent
     let withContent = rd('withContent', false, isbol, 'a boolean', 'false')
-
-    //curl模式之重試延遲由w-fetch-web內建, 給了只提示
-    if (method === 'curl') {
-        warnUnusedDelay(rd)
-    }
 
     //decode, 由BOM、標頭與XML宣告判定編碼
     let decode = (ab, contentType) => decodeXml(ab, contentType, () => {

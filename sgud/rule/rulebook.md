@@ -66,7 +66,8 @@
 | `buildTagRe`、`extractTitle`、`fetchAisixiang` 與 `fetchGuancha` 之標籤比對 | `test/unit-tagAttrs.test.mjs` |
 | `safeFilename` | `test/safeFilename.test.mjs` |
 | `htmlToMarkdown`、`stripHtml`、`readTagAttrs`、`escapeTagGt` | `test/htmlToMarkdown.test.mjs`、`test/stripHtml.test.mjs`、`test/readTagAttrs.test.mjs`、`test/escapeTagGt.test.mjs` |
-| 訂閱源之編碼(`decodeXml`、`fetchWithRetry` 之 `decode`) | `test/decodeXml.test.mjs`、`test/fetchRSS.test.mjs`〈訂閱源之編碼〉、`test/fetchWithRetry.test.mjs` |
+| 訂閱源之編碼(`decodeXml`、`fetchWithRetry` 之 `decode`) | `test/decodeXml.test.mjs`、`test/fetchRSS.test.mjs`〈訂閱源之編碼〉與〈method為curl之重試與編碼〉、`test/fetchWithRetry.test.mjs` |
+| 交出之錯誤物件(`maskErrByUrl`、`toErrUrl`、`fetchWithRetry`、`fetchRSS`、`fetchMoneydj`) | `test/api-errorSecrets.test.mjs`、`test/maskUrl.test.mjs` |
 | 輸出欄位單行化與標題去站名(`toOneLine`、`stripSiteName`、`extractTitle`) | `test/unit-singleLineFields.test.mjs`、`test/toOneLine.test.mjs`、`test/stripSiteName.test.mjs` |
 | 翻頁合併與代號比對之工作量 | `test/unit-largeData.test.mjs` |
 | 非 2xx 回應之連線釋放 | `test/fetchWithRetry.test.mjs`、`test/unit-fetchMopsTimeout.test.mjs` |
@@ -90,6 +91,7 @@
 - 設定讀取收嚴、給了而無效之資料識別值改拒收、錯誤訊息不帶值、實體解碼與數值解析之改變:逐項見 README〈Breaking changes〉.
 - 晚於 1.0.99:失敗之表達、`failedPages`、必要結構、`fetchMops` 查詢時限、`fetchMoneydj` 回呼、訊息字面與過程訊息之改變,逐項見 README〈Breaking changes〉.
 - 晚於 1.0.101:二擇一之識別同時給者拒收、缺主要陣列或必要欄位者視為失敗、訂閱源依標示之編碼解碼、輸出欄位單行化、去站名之條件、markdown 之區塊換行、`safeFilename` 之三個上限、`fetchMops` 之重試延遲與分頁時限,逐項見 README〈Breaking changes〉.
+- 晚於 1.0.102:交出之錯誤不帶網址內之憑證(含 `fetchMops`)、無法解析之 `rssUrl` 於入口拒絕、curl 模式採用重試延遲選項並依字元集解碼、`fetchArticle` 之標題改以 `w-fetch-web` 擷取、`safeFilename` 上限改為兩個,逐項見 README〈Breaking changes〉.
 
 ## 四、日期與時間處理
 
@@ -142,7 +144,7 @@
 
 - 回呼鍵(`fetchMoneydj` 之 `onPageDone`、`onPageFail`):以 `rd(鍵, null, isfun, …)` 讀,呼叫時一律 `await`;同步拋錯、被拒之 Promise 與 thenable 處置相同(整個呼叫 reject),不得產生未處理之拒絕.盤點 `rg -n "await onPage(Done|Fail)\(" src` 應見 2 處.
 - `opt.debug` 之提示一律指名使用端所呼叫之函數:`getOptFetch(opt, DFLT, '<函數名>')` 之第三引數為必給(`fetchAisixiang` 等一檔多函數者用檔名).盤點 `git grep -n "getOptFetch(opt, DFLT" -- src` 應見 15 處,各帶函數名;`fetchGuancha`、`fetchMops` 不經 `getOptFetch`,自行以 `getOptReader` 讀.
-- 所用之抓取層沒有對應選項而不生效之鍵(以 curl 抓取者之 `baseDelayMs`、`maxDelayMs`)於 README 寫明,並經 `warnUnusedDelay` 提示.盤點 `git grep -n "    warnUnusedDelay(rd)" -- src` 應見 2 處:`fetchGuancha`、`fetchRSS`(限 `method` 為 `'curl'`).
+- 所用之抓取層沒有對應選項而不生效之鍵(以 curl 抓取者之 `retryStatus`)於 README 寫明.`baseDelayMs`、`maxDelayMs` 於 `fetch` 與 curl 兩種抓取層皆須傳到:`fetchRSS` 之 `getXmlByCurl` 傳 `getOptFetch` 之值,`fetchGuancha` 之 `getCfg` 只在給了有效值時傳(否則由 `w-fetch-web` 取其預設).盤點 `git grep -n -e "baseDelayMs: cfg.baseDelayMs" -e "'baseDelayMs', 'maxDelayMs'" -- src/fetchRSS.mjs src/fetchGuancha.mjs` 應見 2 處.測試 `fetchRSS.test.mjs`〈method為curl之重試與編碼〉、`fetchGuancha.test.mjs`(503 之重試等待).
 - 狀態:已套.
 
 ### R-DWH-IN-02 資料識別值與寫入目標:給了而無效即拒收
@@ -163,14 +165,22 @@
 - 測試:`test/unit-progressLog.test.mjs`、`test/unit-errorContract.test.mjs`.
 - 狀態:已套.
 
+### R-DWH-IN-06 交出之錯誤物件不含網址內之憑證
+
+- 規則:公開函數 reject 或放入結果之錯誤,其 `message`、`stack`、`cause` 及其他屬性不得含呼叫端網址之密碼、`帳號:密碼` 組與查詢參數值(依 `wsemi` 之遮罩門檻,4 字元起);本套件自加之 `url` 欄只含來源與路徑(`toErrUrl`,即 `wsemi` `maskDiagHttpUrl` 之 `keepPath`).
+- 做法:`fetchWithRetry` 於重試用盡後以 `maskErrByUrl` 交出(是否重試之分類先以原錯誤為之);`fetchMoneydj` 之 `new URL(baseUrl)` 失敗亦同;`fetchMops` 於 `pageUrl`、`apiUrl` 含帳密(`@`)或查詢參數(`?`)時,`reject` 以 `maskErrByUrl`、頁面內查詢回傳之錯誤文字於 Node 端以 `maskTextByUrl` 遮罩(遮罩程式不送進頁面),兩者皆不含者原樣;curl 模式之訊息由 `w-fetch-web` 遮罩,本套件只遮 `url` 欄(`getXmlByCurl`).`fetchMops` 之 `data.raw` 與站方回傳之 JSON 為站方內容,刻意不套.`maskErrByUrl` 遇無應遮罩者回原物件且完全不改寫(無法檢查是否含憑證者,如自有存取器屬性,視同有應遮罩者而回副本):使用端回呼(如 `decode`)所拋之值可能自帶 `url` 欄,只有值等於本套件所加者(`toErrUrl(url)`)才於遮罩副本中還原.結果物件之 `url`、`resolved`、`query` 為呼叫端所給值之回顯,刻意不套.`fetchGuancha` 之 `fetchHtml` 之 `err.url` 只在內部傳遞(各公開函數接住後只取 `message`、`reason`、`httpCode`),刻意不套.
+- 盤點:`git grep -n "\.url = " -- src` 應見 4 處(`maskErrByUrl`、`fetchWithRetry`、`fetchRSS` 之 curl 模式三處之值皆出自 `toErrUrl`,`fetchGuancha` 之 `fetchHtml` 一處內部用);`git grep -n "maskErrByUrl(" -- src` 應見呼叫 3 處(`fetchWithRetry`、`fetchMoneydj`、`fetchMops`),另 `src/maskUrl.mjs` 之定義與 `@example` 各 1 處;`git grep -n "maskTextByUrl(" -- src` 應見呼叫 1 處(`fetchMops`),另定義與 `@example` 各 1 處.
+- 測試:`test/api-errorSecrets.test.mjs`(公開函數 × 成功、404、拒絕連線、斷線、逾時、網址無法解析 × 帳密、查詢權杖,掃錯誤之全部自身屬性、`cause`、`stack`;新增會打網路之公開函數時須加入該表,`fetchMops` 需瀏覽器故不在表內)、`test/unit-fetchMopsTimeout.test.mjs`(`fetchMops` 之遮罩,以替身)、`test/maskUrl.test.mjs`.
+- 狀態:已套.
+
 ### R-DWH-IN-04 文字處理單一實作
 
-- 規則:HTML 實體解碼只經 `decodeEntities`(逐個解碼分號結尾之參照,網址之 `&reg=…` 不得被改寫);markdown frontmatter 之字串值一律經 `yamlEscape`;比對 HTML 標籤一律經 `buildTagRe`(標籤名後可有空白與屬性,不誤中名稱相近之標籤),標題抽取只有 `extractTitle` 一份;產生檔名只經 `safeFilename`(wsemi `sanitizeFileName`).自 HTML 取出之作者名、主題名、標題與署名皆須解碼且只解一趟;先去標籤、再解碼、再切分(如「作者：標題」),解碼後不再去標籤.
-- 輸出之標題、作者、主題名、分類、來源與日期為單行,HTML、XML 與 JSON 來源皆同:文字欄位最後一律經 `toOneLine`(折行收為一個空白,行內空白照留),盤點 `git grep -n "toOneLine(" -- src`(扣除該檔本身)應見 `fetchAisixiang` 6、`fetchGuancha` 4、`fetchRSS` 3、`fetchStatementdog` 2、`fetchAiNewsAggregator` 2、`extractTitle`、`fetchCnyes`、`fetchHackerNews`、`fetchMoneydj` 各 1;`fetchMops` 之 `data` 與股票、假日資料為站方資料之原值,刻意不套;由正則取出之「日期 時間」以 `replace(/\s+/g, ' ')` 固定一個空白(`fetchGuancha` 之 `extractPubTime`、`fetchMoneydj` 之 `time`).標題去站名只經 `stripSiteName`(須有分隔符,去除後為空者維持原文).
+- 規則:HTML 實體解碼只經 `decodeEntities`(逐個解碼分號結尾之參照,網址之 `&reg=…` 不得被改寫;`<title>` 例外,由 `extractTitle` 交 `w-fetch-web` `getHtmlTitleText` 依 HTML 規則解碼並整理空白);markdown frontmatter 之字串值一律經 `yamlEscape`;比對 HTML 標籤一律經 `buildTagRe`(標籤名後可有空白與屬性,不誤中名稱相近之標籤),標題抽取只有 `extractTitle` 一份;產生檔名只經 `safeFilename`(wsemi `sanitizeFileName`).自 HTML 取出之作者名、主題名、標題與署名皆須解碼且只解一趟;先去標籤、再解碼、再切分(如「作者：標題」),解碼後不再去標籤.
+- 輸出之標題、作者、主題名、分類、來源與日期為單行,HTML、XML 與 JSON 來源皆同:文字欄位最後一律經 `toOneLine`(折行收為一個空白,行內空白照留),盤點 `git grep -n "toOneLine(" -- src`(扣除該檔本身)應見 `fetchAisixiang` 6、`fetchGuancha` 4、`fetchRSS` 3、`fetchStatementdog` 2、`fetchAiNewsAggregator` 2、`fetchCnyes`、`fetchHackerNews`、`fetchMoneydj` 各 1;`fetchArticle` 之 `title` 不經 `toOneLine`,由 `getHtmlTitleText` 收連續空白(含全形空格)為一個半形空白;`fetchMops` 之 `data` 與股票、假日資料為站方資料之原值,刻意不套;由正則取出之「日期 時間」以 `wsemi` `strOneline` 固定一個空白(`fetchGuancha` 之 `extractPubTime`、`fetchMoneydj` 之 `time`).標題去站名只經 `stripSiteName`(須有分隔符,去除後為空者維持原文).
 - 標籤屬性一律經 `readTagAttrs`(雙引號、單引號、不加引號;引號內之 `>` 不是標籤結尾);`htmlToMarkdown` 與 `stripHtml` 於移除 script、style 與註解之後先經 `escapeTagGt`,其後之正則式才得以 `>` 為標籤結尾.標籤至文末仍未結束者,自該處起不再找標籤(不逐一重掃).站方清單頁之連結解析(`fetchAisixiang`、`fetchGuancha` 之 `href="…"` 正則)刻意不套:以站方現行寫法之網址樣式比對,寫法改變時由必要結構檢查(R-DWH-FT-02)報錯.
 - `htmlToMarkdown` 與 `stripHtml` 之換行規則相同:`</div>`、`</li>`、`</tr>`、`</blockquote>`、標題與段落之結尾及 `<br>` 換行,連續三個以上之換行收為兩個;同一列之儲存格以一個空白分隔;相鄰粗體標記之抵銷只在同一行內,不跨段落.區塊之「開頭」與未列之區塊標籤(如 `section`、`dt`)刻意不換行.
-- `safeFilename` 之結果同時不超過 200 個碼位、200 個 UTF-16 碼元、240 個 UTF-8 位元組,以字位(`Intl.Segmenter`)截斷,截斷後再清洗一次.
-- XML 之編碼只經 `decodeXml`(BOM、標頭、宣告、UTF-8);HTML 與 JSON 來源固定 UTF-8,期交所 CSV 固定 Big5.
+- `safeFilename` 之結果同時不超過 200 個碼位與 240 個 UTF-8 位元組,截斷(以字位、保留副檔名)交 `wsemi` `sanitizeFileName` 之 `maxLength`、`maxBytes`,本套件不另寫截斷.每個 UTF-16 碼元至少占 1 位元組,故碼元數亦不超過 240(小於單一檔名上限 255),不需第三個上限.
+- 以 `fetch` 取得之 XML 只經 `decodeXml` 解碼(BOM、標頭、宣告、UTF-8),以 `fetch` 取得之 HTML 與 JSON 固定 UTF-8,期交所 CSV 固定 Big5;經 `w-fetch-web` 之 curl 取得者(`fetchRSS` 之 curl 模式、`fetchGuancha`)依該套件之解碼規則,本套件不另解碼.
 - 盤點:`git grep -n "htmlDecode" -- src` 只有 `src/decodeEntities.mjs`;`git grep -n "yamlEscape(" -- src` 應見 `fetchAisixiang` 之 `title`、`source` 與 `fetchGuancha` 之 `title`、`source`、`author`、`published` 各列;Grep `<(title|h[1-6]|dt)>` 於 `src/` 只有註解.
 - 狀態:已套.
 

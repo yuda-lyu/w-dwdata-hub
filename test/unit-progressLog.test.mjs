@@ -100,7 +100,8 @@ describe('unit-過程訊息', function() {
                 '三大法人: boom http://***',
                 'Put/Call Ratio: boom http://***',
             ])
-            assert.deepEqual(t2.error.errors[0], '台指期行情: boom http://u:p@host.example/a')
+            //交給呼叫端之錯誤訊息亦不含網址之帳密段
+            assert.deepEqual(t2.error.errors[0], '台指期行情: boom http://***@host.example/a')
             let t3 = await captureLogs(() => fetchTaifex('20260807', { ...opt(), interRequestDelayMs: 0, useShowLog: false }))
             assert.deepEqual(t3.lines, [])
         }

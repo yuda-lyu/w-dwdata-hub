@@ -3,10 +3,11 @@ import isfun from 'wsemi/src/isfun.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import delay from 'wsemi/src/delay.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
+import strOneline from 'wsemi/src/strOneline.mjs'
 import fetchWithRetry from './fetchWithRetry.mjs'
 import getOptFetch from './getOptFetch.mjs'
 import toOneLine from './toOneLine.mjs'
-import { maskUrlInText } from './maskUrl.mjs'
+import { maskUrlInText, maskErrByUrl } from './maskUrl.mjs'
 
 
 //MoneyDJ台股新聞(MB06)列表頁, 頁碼接於index1之後
@@ -95,8 +96,14 @@ async function fetchMoneydj(opt = {}) {
     //pageDelayMs, 固定頁間延遲毫秒, 0代表不延遲, 未給或無效時採隨機延遲
     let pageDelayMs = rd.int('pageDelayMs', null, { use: 'timer' }, 'an integer from 0 to 2147483647')
 
-    //domain, 由列表頁網址推得, 供補齊相對路徑連結
-    let domain = new URL(baseUrl).origin
+    //domain, 由列表頁網址推得, 供補齊相對路徑連結; 無法解析者於此拋錯(錯誤物件帶完整網址), 移除憑證後才拋
+    let domain = ''
+    try {
+        domain = new URL(baseUrl).origin
+    }
+    catch (err) {
+        throw maskErrByUrl(err, baseUrl)
+    }
 
     //fetchPage
     let fetchPage = async (pageIndex) => {
@@ -121,7 +128,7 @@ async function fetchMoneydj(opt = {}) {
                 if (linkRel) {
                     let link = linkRel.startsWith('http') ? linkRel : domain + linkRel
                     //time, 日期與時間之間固定一個空白
-                    newsItems.push({ time: timeText.replace(/\s+/g, ' '), title, link })
+                    newsItems.push({ time: strOneline(timeText), title, link })
                 }
             }
 

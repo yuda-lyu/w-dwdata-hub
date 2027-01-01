@@ -343,17 +343,22 @@ describe('unit-fetchAisixiang與fetchGuancha之錯誤契約', function() {
             }
         })
 
-        it('錯誤物件無訊息者, error為固定之後備文字', async function() {
+        it('失敗值取得到文字者以該文字為error, 取不到者為固定之後備文字', async function() {
             let of = globalThis.fetch
-            globalThis.fetch = async () => {
-                throw new Error('')
-            }
+            let r = []
             try {
-                assert.deepEqual(pick(await calls.authors()), { status: 'error', site: 'aisixiang', mode: 'authors', error: 'fetch failed' })
+                for (let v of [new Error(''), null, 'boom', { code: 1 }, new Error('', { cause: new Error('socket hang up') })]) {
+                    globalThis.fetch = async () => {
+                        throw v
+                    }
+                    r.push(pick(await calls.authors()))
+                }
             }
             finally {
                 globalThis.fetch = of
             }
+            let e = { status: 'error', site: 'aisixiang', mode: 'authors' }
+            assert.deepEqual(r, ['fetch failed', 'fetch failed', 'boom', '{"code":1}', 'socket hang up'].map((error) => ({ ...e, error })))
         })
 
         it('參數不合法者照舊reject, 不回error物件, 且不發出請求', async function() {

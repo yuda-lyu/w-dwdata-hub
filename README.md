@@ -187,15 +187,15 @@ await test()
 | --- | --- | --- | --- |
 | `timeout` | Integer | 依函數而異 | 單次請求逾時毫秒 |
 | `maxRetries` | Integer | 依函數而異 | 最大重試次數，含初始共執行`maxRetries+1`次 |
-| `baseDelayMs` | Integer | 依函數而異 | 重試之線性退避基礎毫秒；以curl抓取者不生效（見下） |
-| `maxDelayMs` | Integer | 依函數而異 | 重試之線性退避上限毫秒；以curl抓取者不生效（見下） |
+| `baseDelayMs` | Integer | 依函數而異 | 重試之線性退避基礎毫秒 |
+| `maxDelayMs` | Integer | 依函數而異 | 重試之線性退避上限毫秒 |
 | `useShowLog` | Boolean | `true` | 是否顯示過程與重試訊息，為`false`時底層之curl抓取亦不印 |
 | `debug` | Boolean | `false` | `true`時，值無效而改用預設之鍵與不生效之鍵，另以`opt.funLog`（未給則`console.warn`）提示；訊息指名所呼叫之函數，每行程每函數每鍵一次，不含傳入之值 |
 | `baseUrl`／`url`／`apiBase` | String | 官方網址 | 來源網址，供測試或改指向鏡像時覆寫 |
 
 重試條件為HTTP 5xx與429及網路層錯誤（含逾時）；HTTP 4xx（429除外）預設不重試，僅部份函數另納入403或404（例如鉅亨網、財報狗、MoneyDJ納入403，RSS納入404）。
 
-`fetchGuancha`與`fetchRSS`之curl模式經`w-fetch-web`以curl抓取，其重試等待固定為3至15秒線性，無可調整之選項，故`baseDelayMs`、`maxDelayMs`於兩者不生效；`opt.debug`為`true`時提示`unused opt.<鍵>: …`。
+`fetchGuancha`與`fetchRSS`之curl模式經`w-fetch-web`以curl抓取，重試之線性退避同樣依`baseDelayMs`、`maxDelayMs`（未給者為`3000`、`15000`）；HTTP 4xx（429除外）於curl抓取不重試，故`fetchRSS`之404重試只在fetch模式。
 
 過程與重試訊息內之網址只印通訊協定（如`https://***`），指定個股者只印檔數，不印代號。
 
@@ -207,11 +207,9 @@ await test()
 | `method` | String | `'fetch'` | 抓取方式，可為`'fetch'`（node內建fetch）、`'curl'`（系統curl，可通過以TLS指紋擋非瀏覽器用戶端之站台）、`'auto'`（curl優先，失敗退回fetch；公開網址轉址至內網而被擋下者不退回） |
 | `withContent` | Boolean | `false` | `true`時各項目附加`content`欄，依`content:encoded`→`content`→`summary`→`description`優先序取feed內嵌全文，並去除HTML標籤與實體、保留段落換行 |
 
-curl模式之重試退避由`w-fetch-web`內建（3至15秒線性），`baseDelayMs`／`maxDelayMs`／404重試於curl模式不生效；極短之feed（小於100字元）會被curl模式判為`empty-response`；公開網址轉址至內網或保留位址者不取回，以`reason`為`internal-address`之錯誤reject（給定之網址本身在內網者不設限）。
+curl模式不重試404（HTTP 4xx除429外皆不重試）；極短之feed（小於100字元）會被curl模式判為`empty-response`；公開網址轉址至內網或保留位址者不取回，以`reason`為`internal-address`之錯誤reject（給定之網址本身在內網者不設限）。
 
-編碼（`method`為`'fetch'`，及`'auto'`退回fetch時）依序取自：BOM、HTTP標頭`Content-Type`之`charset`、XML宣告之`encoding`；皆未標示者為UTF-8。標頭與宣告不一致時以標頭為準；標籤無法辨認者以UTF-8處理，`opt.debug`為`true`時提示。可用之標籤同`TextDecoder`（如`gbk`、`gb18030`、`big5`、`shift_jis`、`euc-kr`、`utf-16le`）。
-
-限制：curl取回之內容（`method`為`'curl'`，及`'auto'`而curl成功時）一律以UTF-8解碼，非UTF-8之訂閱源會得亂碼，請用`'fetch'`。
+編碼依序取自：BOM、HTTP標頭`Content-Type`之`charset`、XML宣告之`encoding`；皆未標示者為UTF-8。標頭與宣告不一致時以標頭為準。可用之標籤同`TextDecoder`（如`gbk`、`gb18030`、`big5`、`shift_jis`、`euc-kr`、`utf-16le`），兩種抓取方式皆適用。標籤無法辨認者之處置：`fetch`模式以UTF-8處理，`opt.debug`為`true`時提示；curl模式（含`'auto'`而curl成功時）由`w-fetch-web`判定，改看下一個來源（另可依`<meta>`宣告），不另提示。
 
 #### Options for fetchMops:
 | key | type | default | description |
@@ -243,8 +241,9 @@ curl模式之重試退避由`w-fetch-web`內建（3至15秒線性），`baseDela
 #### Text fields:
 - 標題、作者、分類、來源與日期等欄位為單行：來源頁面內之折行（含前後縮排）收為一個空白，日期與時間之間固定一個空白。
 - `fetchAisixiang.fetchArticle`與`fetchGuancha.fetchArticle`之`title`：結尾之站名須與標題間有分隔符（`_`、`-`、`|`、`｜`或空白）才去除；標題恰為站名者維持原文（`fetchGuancha`視為文章不存在，回`article-not-found`）。
+- 上列兩函數之`title`取自頁面之`<title>`（以`w-fetch-web`擷取）：略過註解、`script`、`style`與`svg`內之同名標籤；內容解HTML實體一趟，連續空白（含全形空格）收為一個半形空白。
 - `markdown`：段落與標題之後空一行，`div`、`li`、`tr`、`blockquote`之結尾與`br`換行，連續空行收為一行；清單項目以`- `起首（有序者亦同，巢狀者不縮排）；表格每列一行，儲存格以空白分隔。連結與圖片網址之屬性值可為雙引號、單引號或不加引號；屬性值內可有`>`（如圖片之替代文字）。`fetchRSS`之`content`換行規則相同，但不產生任何標記、段落之間不空行。
-- `fetchAisixiang.safeFilename`、`fetchGuancha.safeFilename`：回傳值同時不超過200個碼位、200個UTF-16碼元與240個UTF-8位元組（中文約80字），各平台相同；截斷時保留副檔名，不切開表情符號與組合字元，截斷後再去尾端之點與空格。
+- `fetchAisixiang.safeFilename`、`fetchGuancha.safeFilename`：回傳值同時不超過200個碼位與240個UTF-8位元組（中文約80字），各平台相同；截斷時保留副檔名，不切開表情符號與組合字元，截斷後再去尾端之點與空格。
 
 #### Failed pages of fetchGuancha:
 `fetchGuancha.fetchAuthorArticles`與`fetchGuancha.fetchTopicArticles`翻頁時：
@@ -272,6 +271,7 @@ curl模式之重試退避由`w-fetch-web`內建（3至15秒線性），`baseDela
 - 抓取或解析失敗一律`reject`；`fetchAisixiang`與`fetchGuancha`之各抓取函數則一律改回傳`{status:'error',site,mode,...,error}`結果物件，成功時回傳陣列之`fetchAuthorsList`與`fetchTopicsList`亦同（失敗時為物件而非陣列，以`Array.isArray`或`status`分辨）。參數不合法者仍為`reject`。
 - `fetchAisixiang`與`fetchGuancha`於頁面缺少必要結構（網站改版、站方回空白頁）時`reason`為`'structure-mismatch'`；愛思想對不存在之作者`slug`與主題`id`回空白頁，故亦屬此類。`fetchAisixiang`於HTTP錯誤時另帶`statusCode`。
 - 結果之`message`為固定詞彙，不含呼叫端所給之名稱、主題或遠端標題；所查之名稱見`query`。
+- `reject`之錯誤物件與結果物件之`error`不含呼叫端網址內之密碼與查詢參數值（長度4以上者；`message`、`stack`、`cause`皆同），HTTP錯誤之`url`屬性只含來源與路徑（不含帳密、查詢與`#`片段）。`fetchMops`之`pageUrl`、`apiUrl`亦同（`data.raw`與站方回傳之JSON內容照原樣）。回顯呼叫端輸入之結果欄位（`url`、`resolved`、`query`）照原樣。錯誤文字中恰與查詢參數值相同之字串亦以`***`代之。
 - 「查詢成功但結果為0筆」與「抓取失敗」明確區分：前者回`{status:'success',count:0,message}`，後者回`{status:'error'}`或`reject`。
 - API結構與預期不符時一律fail-loud拋錯（如櫃買中心融資融券之欄位佈局檢核、櫃買中心三大法人之24欄結構檢核），不以固定index靜默解析出錯置資料。回應為`null`、非物件或缺少必要欄位者亦以固定訊息`reject`（`fetchTwseStock`單一股票須有`data`陣列、全市場須有`tables`陣列；`fetchTwseMargin`逐欄核對名稱與位置）；`fetchTaifex`則記於該項之`errors`，三項資料各缺任一所需欄位即為失敗，不以`null`充當成功之值。例外：`fetchHackerNews`、`fetchAiNewsAggregator`與`fetchMoneydj`之單頁，解析得0筆時不分辨是沒有資料或結構改變（`fetchMoneydj`全部頁面皆0筆時`reject`）。
 
@@ -325,6 +325,23 @@ server.close()
 ```
 
 ## Breaking changes
+
+晚於1.0.102之行為改變:
+
+#### 錯誤物件
+- `reject`之錯誤物件與結果物件之`error`:不含呼叫端網址內之密碼與查詢參數值。HTTP錯誤之`url`屬性由完整網址改為來源與路徑;訊息內任何網址之帳密段以`***`代之。以`err.url`之完整網址比對者,改由呼叫端自行保留所給之網址。
+- `fetchMops`:`pageUrl`、`apiUrl`帶帳密或查詢參數時,導航失敗之`reject`與各筆之`error`(含`data.error`)不含其帳密與查詢參數值;`data.raw`與站方回傳之JSON內容照原樣。兩網址皆不帶者(含預設)訊息不變。
+
+#### 輸入拒絕
+- `fetchRSS`:無法解析之網址(如`http://`、`http://a b`、埠號逾65535)於送出請求前以`invalid rssUrl: must be a valid http or https url`拒絕,原於抓取時才失敗。可抓取之網址不受影響。
+
+#### 選項與時限
+- `fetchGuancha`與`fetchRSS`(`method`為`'curl'`、`'auto'`):採用`opt.baseDelayMs`、`opt.maxDelayMs`;原給了不生效,`opt.debug`之`unused opt.<鍵>`提示移除。
+
+#### 文字與編碼
+- `fetchRSS`(`method`為`'curl'`、`'auto'`):非UTF-8之訂閱源(GBK、Big5等)得正確文字;原一律以UTF-8解碼而得亂碼。使用端原自行還原編碼者須移除。
+- `fetchAisixiang.fetchArticle`、`fetchGuancha.fetchArticle`之`title`:改以`w-fetch-web`擷取。註解、`script`、`style`、`svg`內之假標題不再取到;與原結果不同之其他情形:含全形空格或連續空白者收為一個半形空白(原只收含換行者),無分號之舊式具名實體(如`&reg`)亦解碼,標題內有未跳脫之`<`者只取其前段,`CDATA`包住者視為無標題,`title`未閉合者照取(原視為無標題)。以標題作為比對、去重或檔名之鍵者,須以新值重建。
+- `fetchAisixiang`、`fetchGuancha`之`safeFilename`:不再另限200個UTF-16碼元(仍限200個碼位與240個UTF-8位元組),超長且含表情符號等之檔名較原結果長。以檔名判斷是否已下載者,此類檔名須重新比對。
 
 晚於1.0.101之行為改變:
 

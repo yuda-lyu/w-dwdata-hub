@@ -5,6 +5,7 @@ import isestr from 'wsemi/src/isestr.mjs'
 import delay from 'wsemi/src/delay.mjs'
 import genClockTZ from 'wsemi/src/genClockTZ.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
+import strOneline from 'wsemi/src/strOneline.mjs'
 import decodeEntities from './decodeEntities.mjs'
 import hasElement from './hasElement.mjs'
 import yamlEscape from './yamlEscape.mjs'
@@ -16,7 +17,6 @@ import safeFilename from './safeFilename.mjs'
 import stripSiteName from './stripSiteName.mjs'
 import toOneLine from './toOneLine.mjs'
 import assertNotBoth from './assertNotBoth.mjs'
-import warnUnusedDelay from './warnUnusedDelay.mjs'
 
 
 //觀察者網網站根網址
@@ -148,14 +148,19 @@ function getCfg(opt = {}) {
         optFetch.timeoutMs = timeoutMs
     }
 
+    //baseDelayMs, maxDelayMs, 重試之線性退避; 未給或無效時不傳, 由w-fetch-web取其預設
+    for (let key of ['baseDelayMs', 'maxDelayMs']) {
+        let v = rd.int(key, null, { use: 'timer', min: 1 }, 'an integer from 1 to 2147483647')
+        if (v !== null) {
+            optFetch[key] = v
+        }
+    }
+
     //pageDelayMs, 0代表不延遲
     let pageDelayMs = rd.int('pageDelayMs', PAGE_DELAY_MS, { use: 'timer' }, 'an integer from 0 to 2147483647')
 
     //maxPages, 上限為MAX_PAGES
     let maxPages = Math.min(rd.int('maxPages', MAX_PAGES, { use: 'count', min: 1 }, 'a positive integer'), MAX_PAGES)
-
-    //baseDelayMs, maxDelayMs, 本模組一律經curl抓取, 重試延遲由w-fetch-web內建, 給了只提示
-    warnUnusedDelay(rd)
 
     return { baseUrl, useShowLog, pageDelayMs, maxPages, optFetch }
 }
@@ -241,7 +246,7 @@ function extractAuthorFromContent(contentHtml) {
 function extractPubTime(html) {
     let m = html.match(/<span[^>]*>(20\d{2}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})<\/span>/)
     //日期與時間之間固定一個空白(原始碼內可為折行)
-    return m ? m[1].replace(/\s+/g, ' ') : null
+    return m ? strOneline(m[1]) : null
 }
 
 

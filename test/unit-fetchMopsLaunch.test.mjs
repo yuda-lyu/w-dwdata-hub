@@ -264,6 +264,24 @@ describe('fetchMops經w-playwright啟動(不啟動瀏覽器)', function() {
             assert.strict.deepEqual(r, rr)
         })
 
+        it('Playwright之原錯誤取不到訊息者, 印固定字樣; 非Error者印其文字', async function() {
+            let r = []
+            for (let v of [null, new Error(''), 'boom-text']) {
+                useFake(async () => {
+                    throw v
+                })
+                let lines = captureWarn()
+                await launchBrowser({ ...cfg, maxRetries: 0, useShowLog: true }).catch(() => {})
+                r.push(lines.filter((s) => s.startsWith('[browser.launch] ')))
+            }
+            let rr = [
+                ['[browser.launch] E_LAUNCH: 瀏覽器啟動失敗'],
+                ['[browser.launch] E_LAUNCH: 瀏覽器啟動失敗'],
+                ['[browser.launch] E_LAUNCH: boom-text'],
+            ]
+            assert.strict.deepEqual(r, rr)
+        })
+
         it('不顯示過程訊息時不印出任何訊息', async function() {
             useFake(async () => {
                 throw new Error('boom-original')
